@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { insurerPartners } from '../../content/insurerPartners';
+import { quotationInsurerName } from '../../content/motorQuotation';
 import { api, getErrorMessage, getFieldErrors } from '../../services/api';
-import { DebitNoteScan } from './DebitNoteScan';
 
 type PolicyStatus = 'ren' | 'new' | 'refund' | 'additional';
 
@@ -13,15 +14,19 @@ const statusOptions: { value: PolicyStatus; label: string }[] = [
 
 type RegisteredPolicy = {
   _id: string;
+  source?: 'register' | 'non-motor';
   entryDate: string;
   riskDate: string;
+  renewalDate?: string | null;
   debitNoteNo: string;
   customerName: string;
   postalAddress: string;
+  locationAddress?: string;
   sumInsured: number;
   policyNumber: string;
-  renewalDate: string;
-  vehicleNumber: string;
+  product?: string;
+  vehicleNumber?: string;
+  deptVehicleNo?: string;
   premiumNet: number;
   premiumRcc: number;
   premiumTc: number;
@@ -32,7 +37,13 @@ type RegisteredPolicy = {
   basicCommission: number;
   rccCommission: number;
   tcCommission: number;
+  receivedExCommission?: number | null;
+  receivedRccCommission?: number | null;
+  receivedTcCommission?: number | null;
+  paidAmount?: number | null;
+  dueAmount?: number | null;
   insuranceCompany: string;
+  branch?: string;
   salesPerson: string;
   agentCode: string;
   special: PolicyStatus;
@@ -49,10 +60,13 @@ type FormState = {
   debitNoteNo: string;
   customerName: string;
   postalAddress: string;
+  locationAddress: string;
   sumInsured: string;
   policyNumber: string;
+  product: string;
   renewalDate: string;
   vehicleNumber: string;
+  deptVehicleNo: string;
   premiumNet: string;
   premiumRcc: string;
   premiumTc: string;
@@ -60,7 +74,13 @@ type FormState = {
   netCommissionRate: string;
   rccCommissionRate: string;
   tcCommissionRate: string;
+  receivedExCommission: string;
+  receivedRccCommission: string;
+  receivedTcCommission: string;
+  paidAmount: string;
+  dueAmount: string;
   insuranceCompany: string;
+  branch: string;
   salesPerson: string;
   agentCode: string;
   special: PolicyStatus;
@@ -77,10 +97,13 @@ const blank: FormState = {
   debitNoteNo: '',
   customerName: '',
   postalAddress: '',
+  locationAddress: '',
   sumInsured: '',
   policyNumber: '',
+  product: '',
   renewalDate: '',
   vehicleNumber: '',
+  deptVehicleNo: '',
   premiumNet: '',
   premiumRcc: '',
   premiumTc: '',
@@ -88,7 +111,13 @@ const blank: FormState = {
   netCommissionRate: '13',
   rccCommissionRate: '5',
   tcCommissionRate: '5',
+  receivedExCommission: '',
+  receivedRccCommission: '',
+  receivedTcCommission: '',
+  paidAmount: '',
+  dueAmount: '',
   insuranceCompany: '',
+  branch: '',
   salesPerson: '',
   agentCode: '',
   special: 'new',
@@ -99,11 +128,19 @@ const blank: FormState = {
   commissionReceivedDate: '',
 };
 
+const productOptions = ['Motor', 'Fire', 'Miscellaneous', 'Marine', 'Health'];
+const insurerOptions = [...new Set(insurerPartners.map((item) => quotationInsurerName(item.name)))];
+const ceylincoBranches = ['MH', 'BP', 'MM', 'BM', 'MO', 'HO', 'WD', 'PD'];
+
+function isCeylinco(name: string) {
+  return /ceylinco/i.test(name);
+}
+
 const requiredFields: (keyof FormState)[] = [
-  'entryDate', 'riskDate', 'customerName', 'postalAddress', 'sumInsured', 'policyNumber', 'renewalDate', 'vehicleNumber', 'premiumNet', 'premiumIncludingTax', 'insuranceCompany',
+  'entryDate', 'riskDate', 'customerName', 'sumInsured', 'policyNumber', 'product', 'premiumNet', 'premiumIncludingTax', 'insuranceCompany',
 ];
 
-const amountFields = ['sumInsured', 'premiumNet', 'premiumRcc', 'premiumTc', 'premiumIncludingTax'] as const;
+const amountFields = ['sumInsured', 'premiumNet', 'premiumRcc', 'premiumTc', 'premiumIncludingTax', 'receivedExCommission', 'receivedRccCommission', 'receivedTcCommission', 'paidAmount', 'dueAmount'] as const;
 const rateFields = ['netCommissionRate', 'rccCommissionRate', 'tcCommissionRate'] as const;
 
 function day(value: string) {
@@ -145,7 +182,7 @@ function validate(values: FormState) {
   for (const key of amountFields) {
     if (errors[key]) continue;
     const parsed = amount(values[key]);
-    const optional = key === 'premiumRcc' || key === 'premiumTc';
+    const optional = key === 'premiumRcc' || key === 'premiumTc' || key === 'receivedExCommission' || key === 'receivedRccCommission' || key === 'receivedTcCommission' || key === 'paidAmount' || key === 'dueAmount';
     if (parsed == null) {
       if (!optional) errors[key] = 'This field is required.';
     } else if (Number.isNaN(parsed)) errors[key] = 'Enter a valid amount.';
@@ -157,12 +194,11 @@ function validate(values: FormState) {
     else if (Number.isNaN(parsed)) errors[key] = 'Enter a valid rate.';
     else if (parsed > 100) errors[key] = 'Enter a rate up to 100.';
   }
-  if (values.commissionReceived) {
-    if (!values.commissionReference.trim()) errors.commissionReference = 'Enter the BR or NIC.';
-    if (!values.commissionReceivedDate) errors.commissionReceivedDate = 'Enter the received date.';
-  }
   if (!errors.telephone && values.telephone.trim() && !/^\+?[0-9]{9,15}$/.test(values.telephone.replace(/[\s()-]/g, ''))) {
     errors.telephone = 'Enter a valid telephone number.';
+  }
+  if (isCeylinco(values.insuranceCompany) && !ceylincoBranches.includes(values.branch)) {
+    errors.branch = 'Choose a branch.';
   }
   return errors;
 }
@@ -174,10 +210,13 @@ function toForm(row: RegisteredPolicy): FormState {
     debitNoteNo: row.debitNoteNo || '',
     customerName: row.customerName,
     postalAddress: row.postalAddress || '',
+    locationAddress: row.locationAddress || '',
     sumInsured: String(row.sumInsured ?? ''),
     policyNumber: row.policyNumber,
-    renewalDate: day(row.renewalDate),
-    vehicleNumber: row.vehicleNumber,
+    product: row.product || '',
+    renewalDate: day(row.renewalDate || ''),
+    vehicleNumber: row.vehicleNumber || '',
+    deptVehicleNo: row.deptVehicleNo || '',
     premiumNet: String(row.premiumNet ?? ''),
     premiumRcc: String(row.premiumRcc ?? ''),
     premiumTc: String(row.premiumTc ?? ''),
@@ -185,7 +224,13 @@ function toForm(row: RegisteredPolicy): FormState {
     netCommissionRate: String(row.netCommissionRate ?? 13),
     rccCommissionRate: String(row.rccCommissionRate ?? 5),
     tcCommissionRate: String(row.tcCommissionRate ?? 5),
+    receivedExCommission: row.receivedExCommission == null ? '' : String(row.receivedExCommission),
+    receivedRccCommission: row.receivedRccCommission == null ? '' : String(row.receivedRccCommission),
+    receivedTcCommission: row.receivedTcCommission == null ? '' : String(row.receivedTcCommission),
+    paidAmount: row.paidAmount == null ? '' : String(row.paidAmount),
+    dueAmount: row.dueAmount == null ? '' : String(row.dueAmount),
     insuranceCompany: row.insuranceCompany || '',
+    branch: row.branch || '',
     salesPerson: row.salesPerson || '',
     agentCode: row.agentCode || '',
     special: row.special,
@@ -197,8 +242,13 @@ function toForm(row: RegisteredPolicy): FormState {
   };
 }
 
-function statusLabel(value: PolicyStatus) {
+function statusText(value: PolicyStatus) {
   return statusOptions.find((option) => option.value === value)?.label || value;
+}
+
+function shownMoney(value: number | null | undefined) {
+  if (value == null) return '—';
+  return money(value);
 }
 
 export function PolicyRegisterSection() {
@@ -206,11 +256,11 @@ export function PolicyRegisterSection() {
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<FormState>(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingSource, setEditingSource] = useState<'register' | 'non-motor'>('register');
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [saving, setSaving] = useState(false);
-  const [fromScan, setFromScan] = useState(false);
 
   function load(nextSearch = search) {
     return api.get('/policy-registers', { params: { search: nextSearch } }).then((response) => setRows(response.data.data));
@@ -235,28 +285,69 @@ export function PolicyRegisterSection() {
 
   function startAdd() {
     setEditingId(null);
+    setEditingSource('register');
     setForm(blank);
     setError('');
     setFieldErrors({});
-    setFromScan(false);
     setShowForm(true);
   }
 
-  function applyScan(fields: Record<string, string>) {
-    const next = { ...blank };
-    for (const [key, value] of Object.entries(fields)) {
-      if (!(key in next) || !value) continue;
-      if (key === 'special' && !statusOptions.some((option) => option.value === value)) continue;
-      if (key === 'commissionReceived') continue;
-      next[key as keyof FormState] = value as never;
-    }
-    setEditingId(null);
-    setForm(next);
+  function changeInsurer(value: string) {
+    setForm((current) => ({ ...current, insuranceCompany: value, branch: isCeylinco(value) ? current.branch : '' }));
+    setFieldErrors((current) => {
+      if (!current.insuranceCompany && !current.branch) return current;
+      const next = { ...current };
+      delete next.insuranceCompany;
+      if (!isCeylinco(value)) delete next.branch;
+      return next;
+    });
+  }
+
+  function openRow(row: RegisteredPolicy) {
+    setEditingId(row._id);
+    setEditingSource(row.source === 'non-motor' ? 'non-motor' : 'register');
+    setForm(toForm(row));
     setFieldErrors({});
-    setError('');
-    setFromScan(true);
     setShowForm(true);
-    window.setTimeout(() => document.getElementById('policy-register-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  }
+
+  function nonMotorBody(values: FormState) {
+    return {
+      debitDate: values.entryDate,
+      riskDate: values.riskDate,
+      renewalDate: values.renewalDate,
+      debitNoteNo: values.debitNoteNo,
+      customerName: values.customerName,
+      postalAddress: values.postalAddress,
+      locationAddress: values.locationAddress,
+      sumInsured: values.sumInsured,
+      policyNumber: values.policyNumber,
+      product: values.product,
+      vehicleNumber: values.vehicleNumber,
+      deptVehicleNo: values.deptVehicleNo,
+      premiumExRccTc: values.premiumNet,
+      premiumRcc: values.premiumRcc,
+      premiumTc: values.premiumTc,
+      premiumIncludingTax: values.premiumIncludingTax,
+      exCommissionRate: values.netCommissionRate,
+      rccCommissionRate: values.rccCommissionRate,
+      tcCommissionRate: values.tcCommissionRate,
+      receivedExCommission: values.receivedExCommission,
+      receivedRccCommission: values.receivedRccCommission,
+      receivedTcCommission: values.receivedTcCommission,
+      paidAmount: values.paidAmount,
+      dueAmount: values.dueAmount,
+      insuranceCompany: values.insuranceCompany,
+      branch: isCeylinco(values.insuranceCompany) ? values.branch : '',
+      salesPerson: values.salesPerson,
+      agentCode: values.agentCode,
+      special: values.special,
+      telephone: values.telephone,
+      unSalesPerson: values.unSalesPerson,
+      commissionReceived: values.commissionReceived,
+      commissionReference: values.commissionReference,
+      commissionReceivedDate: values.commissionReceivedDate,
+    };
   }
 
   async function save(event: FormEvent) {
@@ -271,7 +362,8 @@ export function PolicyRegisterSection() {
     setError('');
     setFieldErrors({});
     try {
-      if (editingId) await api.patch(`/policy-registers/${editingId}`, form);
+      if (editingId && editingSource === 'non-motor') await api.patch(`/non-motor-policy-registers/${editingId}`, nonMotorBody(form));
+      else if (editingId) await api.patch(`/policy-registers/${editingId}`, form);
       else await api.post('/policy-registers', form);
       setShowForm(false);
       setForm(blank);
@@ -293,7 +385,7 @@ export function PolicyRegisterSection() {
     if (!window.confirm(`Delete registered policy ${row.policyNumber}?`)) return;
     setError('');
     try {
-      await api.delete(`/policy-registers/${row._id}`);
+      await api.delete(row.source === 'non-motor' ? `/non-motor-policy-registers/${row._id}` : `/policy-registers/${row._id}`);
       if (editingId === row._id) {
         setShowForm(false);
         setEditingId(null);
@@ -309,59 +401,88 @@ export function PolicyRegisterSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">Policy register</h2>
-          <p className="mt-1 max-w-3xl text-sm text-slate-600">Motor policies registered from the sheet columns. Commission starts at premium net × 13%, RCC × 5%, and TC × 5%. Change a rate when this policy uses a different one.</p>
+          <p className="mt-1 max-w-3xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Product code is Motor, Fire, Miscellaneous, Marine, or Health. Provided commission is the premium times the rate, starting at 13% for EX RCC/TC and 5% for RCC and TC. Change a rate when this policy uses a different one.</p>
         </div>
         <button type="button" className="rounded-full bg-navy-900 px-4 py-2 text-sm font-semibold text-white" onClick={startAdd}>Register new policy</button>
       </div>
-      <DebitNoteScan book="motor" onUse={applyScan} />
-      <input className="field mt-4" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policy no, vehicle no, name, telephone, or debit note" aria-label="Search registered policies" />
+      <input className="field mt-4" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policy no, vehicle no, product, name, or debit note" aria-label="Search registered policies" />
       {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
 
       {showForm ? (
         <form id="policy-register-form" className="mt-5 grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3" noValidate onSubmit={(event) => void save(event)}>
           <h3 className="sm:col-span-2 xl:col-span-3 text-lg font-bold">{editingId ? 'Edit registered policy' : 'Register new policy'}</h3>
-          {fromScan ? <p className="rounded-xl bg-gold/20 px-3 py-2 text-sm text-navy-950 sm:col-span-2 xl:col-span-3">These details were read from a debit note and are not saved yet. Check every field, then save the policy. The document was not stored.</p> : null}
-          <Field name="entryDate" label="Date" type="date" value={form.entryDate} error={fieldErrors.entryDate} onChange={(value) => update('entryDate', value)} required />
+          <Field name="entryDate" label="Debit date" type="date" value={form.entryDate} error={fieldErrors.entryDate} onChange={(value) => update('entryDate', value)} required />
           <Field name="riskDate" label="Risk date" type="date" value={form.riskDate} error={fieldErrors.riskDate} onChange={(value) => update('riskDate', value)} required />
-          <Field name="renewalDate" label="Renewal date" type="date" value={form.renewalDate} error={fieldErrors.renewalDate} onChange={(value) => update('renewalDate', value)} required />
+          <Field name="renewalDate" label="Renewal date" type="date" value={form.renewalDate} error={fieldErrors.renewalDate} onChange={(value) => update('renewalDate', value)} />
           <Field name="debitNoteNo" label="Debit note no" value={form.debitNoteNo} error={fieldErrors.debitNoteNo} onChange={(value) => update('debitNoteNo', value)} />
-          <Field name="customerName" label="Customer name" value={form.customerName} error={fieldErrors.customerName} onChange={(value) => update('customerName', value)} required />
-          <label className="text-sm font-medium text-navy-900 sm:col-span-2">Postal address
-            <textarea className="field mt-1.5" rows={2} required value={form.postalAddress} aria-invalid={fieldErrors.postalAddress ? true : undefined} onChange={(event) => update('postalAddress', event.target.value)} />
-            {fieldErrors.postalAddress ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.postalAddress}</span> : null}
-          </label>
-          <Field name="sumInsured" label="Sum insured" value={form.sumInsured} error={fieldErrors.sumInsured} inputMode="decimal" onChange={(value) => update('sumInsured', value)} required />
           <Field name="policyNumber" label="Policy no" value={form.policyNumber} error={fieldErrors.policyNumber} onChange={(value) => update('policyNumber', value)} required />
-          <Field name="vehicleNumber" label="Vehicle no" value={form.vehicleNumber} error={fieldErrors.vehicleNumber} onChange={(value) => update('vehicleNumber', value)} required />
-          <Field name="premiumNet" label="Premium net" value={form.premiumNet} error={fieldErrors.premiumNet} inputMode="decimal" onChange={(value) => update('premiumNet', value)} required />
-          <Field name="premiumRcc" label="Premium RCC" value={form.premiumRcc} error={fieldErrors.premiumRcc} inputMode="decimal" onChange={(value) => update('premiumRcc', value)} />
-          <Field name="premiumTc" label="Premium TC" value={form.premiumTc} error={fieldErrors.premiumTc} inputMode="decimal" onChange={(value) => update('premiumTc', value)} />
-          <Field name="premiumIncludingTax" label="Premium including tax" value={form.premiumIncludingTax} error={fieldErrors.premiumIncludingTax} inputMode="decimal" onChange={(value) => update('premiumIncludingTax', value)} required />
-          <Field name="netCommissionRate" label="Net commission rate %" value={form.netCommissionRate} error={fieldErrors.netCommissionRate} inputMode="decimal" onChange={(value) => update('netCommissionRate', value)} required />
-          <Field name="rccCommissionRate" label="RCC commission rate %" value={form.rccCommissionRate} error={fieldErrors.rccCommissionRate} inputMode="decimal" onChange={(value) => update('rccCommissionRate', value)} required />
-          <Field name="tcCommissionRate" label="TC commission rate %" value={form.tcCommissionRate} error={fieldErrors.tcCommissionRate} inputMode="decimal" onChange={(value) => update('tcCommissionRate', value)} required />
-          <Readout label="Commission" value={commission(form.premiumNet, rateNumber(form.netCommissionRate) || 0)} />
-          <Readout label="RCC commission" value={commission(form.premiumRcc, rateNumber(form.rccCommissionRate) || 0)} />
-          <Readout label="TC commission" value={commission(form.premiumTc, rateNumber(form.tcCommissionRate) || 0)} />
-          <Field name="insuranceCompany" label="Insurance company" value={form.insuranceCompany} error={fieldErrors.insuranceCompany} onChange={(value) => update('insuranceCompany', value)} required />
-          <Field name="salesPerson" label="Sales person" value={form.salesPerson} error={fieldErrors.salesPerson} onChange={(value) => update('salesPerson', value)} />
-          <Field name="agentCode" label="Broker code" value={form.agentCode} error={fieldErrors.agentCode} onChange={(value) => update('agentCode', value)} />
-          <label className="text-sm font-medium text-navy-900">Policy status
+          <Field name="vehicleNumber" label="Vehicle no" value={form.vehicleNumber} error={fieldErrors.vehicleNumber} onChange={(value) => update('vehicleNumber', value)} />
+          <label className="text-sm font-medium text-navy-900">Product code
+            <select className="field mt-1.5" value={form.product} aria-invalid={fieldErrors.product ? true : undefined} onChange={(event) => update('product', event.target.value)}>
+              <option value="">Select product</option>
+              {productOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+              {form.product && !productOptions.includes(form.product) ? <option value={form.product}>{form.product}</option> : null}
+            </select>
+            {fieldErrors.product ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.product}</span> : null}
+          </label>
+          <label className="text-sm font-medium text-navy-900">Status
             <select className="field mt-1.5" value={form.special} aria-invalid={fieldErrors.special ? true : undefined} onChange={(event) => update('special', event.target.value as PolicyStatus)}>
               {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
             {fieldErrors.special ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.special}</span> : null}
           </label>
-          <Field name="telephone" label="Telephone no" value={form.telephone} error={fieldErrors.telephone} onChange={(value) => update('telephone', value)} />
-          <Field name="unSalesPerson" label="UN sales person" value={form.unSalesPerson} error={fieldErrors.unSalesPerson} onChange={(value) => update('unSalesPerson', value)} />
+          <Field name="customerName" label="Insured name" value={form.customerName} error={fieldErrors.customerName} onChange={(value) => update('customerName', value)} required />
+          <label className="text-sm font-medium text-navy-900 sm:col-span-2">Postal address
+            <textarea className="field mt-1.5" rows={2} value={form.postalAddress} onChange={(event) => update('postalAddress', event.target.value)} />
+          </label>
+          <label className="text-sm font-medium text-navy-900 sm:col-span-2">Location address
+            <textarea className="field mt-1.5" rows={2} value={form.locationAddress} onChange={(event) => update('locationAddress', event.target.value)} />
+          </label>
+          <Field name="sumInsured" label="Sum insured" value={form.sumInsured} error={fieldErrors.sumInsured} inputMode="decimal" onChange={(value) => update('sumInsured', value)} required />
+          <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-4">
+            <legend className="px-1 text-sm font-semibold text-navy-900">Premium</legend>
+            <Field name="premiumNet" label="EX RCC/TC" value={form.premiumNet} error={fieldErrors.premiumNet} inputMode="decimal" onChange={(value) => update('premiumNet', value)} required />
+            <Field name="premiumRcc" label="RCC" value={form.premiumRcc} error={fieldErrors.premiumRcc} inputMode="decimal" onChange={(value) => update('premiumRcc', value)} />
+            <Field name="premiumTc" label="TC" value={form.premiumTc} error={fieldErrors.premiumTc} inputMode="decimal" onChange={(value) => update('premiumTc', value)} />
+            <Field name="premiumIncludingTax" label="Premium incl. tax" value={form.premiumIncludingTax} error={fieldErrors.premiumIncludingTax} inputMode="decimal" onChange={(value) => update('premiumIncludingTax', value)} required />
+          </fieldset>
           <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-3">
-            <legend className="px-1 text-sm font-semibold text-navy-900">Commission received</legend>
-            <label className="flex items-center gap-2 text-sm font-medium text-navy-900 sm:col-span-2 xl:col-span-3">
-              <input type="checkbox" checked={form.commissionReceived} onChange={(event) => update('commissionReceived', event.target.checked)} />
-              Commission received
+            <legend className="px-1 text-sm font-semibold text-navy-900">Provided commission</legend>
+            <Field name="netCommissionRate" label="EX RCC/TC rate %" value={form.netCommissionRate} error={fieldErrors.netCommissionRate} inputMode="decimal" onChange={(value) => update('netCommissionRate', value)} required />
+            <Field name="rccCommissionRate" label="RCC rate %" value={form.rccCommissionRate} error={fieldErrors.rccCommissionRate} inputMode="decimal" onChange={(value) => update('rccCommissionRate', value)} required />
+            <Field name="tcCommissionRate" label="TC rate %" value={form.tcCommissionRate} error={fieldErrors.tcCommissionRate} inputMode="decimal" onChange={(value) => update('tcCommissionRate', value)} required />
+            <Readout label="EX RCC/TC" value={commission(form.premiumNet, rateNumber(form.netCommissionRate) || 0)} />
+            <Readout label="RCC" value={commission(form.premiumRcc, rateNumber(form.rccCommissionRate) || 0)} />
+            <Readout label="TC" value={commission(form.premiumTc, rateNumber(form.tcCommissionRate) || 0)} />
+          </fieldset>
+          <label className="text-sm font-medium text-navy-900">Insurance company
+            <select className="field mt-1.5" value={form.insuranceCompany} aria-invalid={fieldErrors.insuranceCompany ? true : undefined} onChange={(event) => changeInsurer(event.target.value)}>
+              <option value="">Select insurer</option>
+              {insurerOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+              {form.insuranceCompany && !insurerOptions.includes(form.insuranceCompany) ? <option value={form.insuranceCompany}>{form.insuranceCompany}</option> : null}
+            </select>
+            {fieldErrors.insuranceCompany ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.insuranceCompany}</span> : null}
+          </label>
+          {isCeylinco(form.insuranceCompany) ? (
+            <label className="text-sm font-medium text-navy-900">Branch
+              <select className="field mt-1.5" value={form.branch} aria-invalid={fieldErrors.branch ? true : undefined} onChange={(event) => update('branch', event.target.value)}>
+                <option value="">Select branch</option>
+                {ceylincoBranches.map((code) => <option key={code} value={code}>{code}</option>)}
+              </select>
+              {fieldErrors.branch ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.branch}</span> : null}
             </label>
-            <Field name="commissionReference" label="BR or NIC" value={form.commissionReference} error={fieldErrors.commissionReference} onChange={(value) => update('commissionReference', value)} required={form.commissionReceived} />
-            <Field name="commissionReceivedDate" label="Received date" type="date" value={form.commissionReceivedDate} error={fieldErrors.commissionReceivedDate} onChange={(value) => update('commissionReceivedDate', value)} required={form.commissionReceived} />
+          ) : null}
+          <Field name="salesPerson" label="Sales person (insurance company)" value={form.salesPerson} error={fieldErrors.salesPerson} onChange={(value) => update('salesPerson', value)} />
+          <Field name="agentCode" label="Broker code" value={form.agentCode} error={fieldErrors.agentCode} onChange={(value) => update('agentCode', value)} />
+          <Field name="unSalesPerson" label="UN sales code" value={form.unSalesPerson} error={fieldErrors.unSalesPerson} onChange={(value) => update('unSalesPerson', value)} />
+          <Field name="telephone" label="Contact no" value={form.telephone} error={fieldErrors.telephone} onChange={(value) => update('telephone', value)} />
+          <Field name="commissionReference" label="NIC or BR no" value={form.commissionReference} error={fieldErrors.commissionReference} onChange={(value) => update('commissionReference', value)} />
+          <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-4">
+            <legend className="px-1 text-sm font-semibold text-navy-900">Received commission</legend>
+            <Field name="receivedExCommission" label="EX RCC/TC" value={form.receivedExCommission} error={fieldErrors.receivedExCommission} inputMode="decimal" onChange={(value) => update('receivedExCommission', value)} />
+            <Field name="receivedRccCommission" label="RCC" value={form.receivedRccCommission} error={fieldErrors.receivedRccCommission} inputMode="decimal" onChange={(value) => update('receivedRccCommission', value)} />
+            <Field name="receivedTcCommission" label="TC" value={form.receivedTcCommission} error={fieldErrors.receivedTcCommission} inputMode="decimal" onChange={(value) => update('receivedTcCommission', value)} />
+            <Field name="commissionReceivedDate" label="Received date" type="date" value={form.commissionReceivedDate} error={fieldErrors.commissionReceivedDate} onChange={(value) => update('commissionReceivedDate', value)} />
           </fieldset>
           <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
             <button type="submit" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={saving}>{saving ? 'Saving…' : editingId ? 'Save changes' : 'Save policy'}</button>
@@ -371,28 +492,56 @@ export function PolicyRegisterSection() {
       ) : null}
 
       <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="min-w-[120rem] w-full text-left text-sm">
+        <table className="min-w-[160rem] w-full text-left text-sm">
           <thead className="bg-navy-900 text-white">
             <tr>
-              {['Date', 'Risk date', 'Renewal date', 'Debit note no', 'Customer', 'Postal address', 'Sum insured', 'Policy no', 'Vehicle no', 'Premium net', 'Premium RCC', 'Premium TC', 'Premium incl. tax', 'Commission', 'RCC commission', 'TC commission', 'Insurer', 'Sales person', 'Broker code', 'Policy status', 'Telephone', 'UN sales person', 'Commission received', 'BR or NIC', 'Received date', 'Actions'].map((heading) => (
-                <th key={heading} className="whitespace-nowrap px-3 py-2 font-semibold">{heading}</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit date</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Risk date</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Renewal date</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit note no</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Policy no</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Vehicle no</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Product code</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Status</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Insured name</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Postal address</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Location address</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Sum insured</th>
+              <th colSpan={4} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Premium</th>
+              <th colSpan={3} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Provided commission</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Insurance company</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Branch</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Sales person</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Broker code</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">UN sales code</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Contact no</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">NIC or BR no</th>
+              <th colSpan={4} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Received commission</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Actions</th>
+            </tr>
+            <tr>
+              {['EX RCC/TC', 'RCC', 'TC', 'Incl. tax', 'EX RCC/TC', 'RCC', 'TC', 'EX RCC/TC', 'RCC', 'TC', 'Received date'].map((heading, index) => (
+                <th key={`${heading}-${index}`} className="whitespace-nowrap px-3 py-2 font-semibold">{heading}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td className="px-3 py-4 text-slate-600" colSpan={26}>{search ? 'No registered policies match this search.' : 'No registered policies yet.'}</td></tr>
+              <tr><td className="px-3 py-4 text-slate-600" colSpan={31}>{search ? 'No registered policies match this search.' : 'No registered policies yet.'}</td></tr>
             ) : rows.map((row) => (
-              <tr key={row._id} className="border-t border-slate-200 align-top">
+              <tr key={`${row.source || 'register'}-${row._id}`} className="border-t border-slate-200 align-top">
                 <td className="whitespace-nowrap px-3 py-2">{day(row.entryDate)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.riskDate)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{day(row.renewalDate)}</td>
+                <td className="whitespace-nowrap px-3 py-2">{day(row.renewalDate || '')}</td>
                 <td className="px-3 py-2">{row.debitNoteNo}</td>
-                <td className="px-3 py-2">{row.customerName}</td>
-                <td className="max-w-48 px-3 py-2">{row.postalAddress}</td>
-                <td className="whitespace-nowrap px-3 py-2">{money(row.sumInsured)}</td>
                 <td className="whitespace-nowrap px-3 py-2 font-semibold">{row.policyNumber}</td>
                 <td className="whitespace-nowrap px-3 py-2">{row.vehicleNumber}</td>
+                <td className="px-3 py-2">{row.product}</td>
+                <td className="whitespace-nowrap px-3 py-2">{statusText(row.special)}</td>
+                <td className="px-3 py-2">{row.customerName}</td>
+                <td className="max-w-48 px-3 py-2">{row.postalAddress}</td>
+                <td className="max-w-48 px-3 py-2">{row.locationAddress}</td>
+                <td className="whitespace-nowrap px-3 py-2">{money(row.sumInsured)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.premiumNet)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.premiumRcc)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.premiumTc)}</td>
@@ -401,16 +550,18 @@ export function PolicyRegisterSection() {
                 <td className="whitespace-nowrap px-3 py-2">{money(row.rccCommission)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.tcCommission)}</td>
                 <td className="px-3 py-2">{row.insuranceCompany}</td>
+                <td className="whitespace-nowrap px-3 py-2">{row.branch}</td>
                 <td className="px-3 py-2">{row.salesPerson}</td>
                 <td className="px-3 py-2">{row.agentCode}</td>
-                <td className="px-3 py-2">{statusLabel(row.special)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{row.telephone}</td>
                 <td className="px-3 py-2">{row.unSalesPerson}</td>
-                <td className="whitespace-nowrap px-3 py-2">{row.commissionReceived ? 'Received' : 'Not received'}</td>
+                <td className="whitespace-nowrap px-3 py-2">{row.telephone}</td>
                 <td className="px-3 py-2">{row.commissionReference}</td>
+                <td className="whitespace-nowrap px-3 py-2">{shownMoney(row.receivedExCommission)}</td>
+                <td className="whitespace-nowrap px-3 py-2">{shownMoney(row.receivedRccCommission)}</td>
+                <td className="whitespace-nowrap px-3 py-2">{shownMoney(row.receivedTcCommission)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.commissionReceivedDate || '')}</td>
                 <td className="whitespace-nowrap px-3 py-2">
-                  <button type="button" className="font-semibold text-navy-900 underline" onClick={() => { setEditingId(row._id); setForm(toForm(row)); setFieldErrors({}); setFromScan(false); setShowForm(true); }}>Edit</button>
+                  <button type="button" className="font-semibold text-navy-900 underline" onClick={() => openRow(row)}>Edit</button>
                   <button type="button" className="ml-3 font-semibold text-red-700 underline" onClick={() => void remove(row)}>Delete</button>
                 </td>
               </tr>

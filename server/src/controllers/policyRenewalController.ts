@@ -12,18 +12,23 @@ const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 
 type RegisterRow = {
   _id: unknown;
+  entryDate: Date;
   policyNumber: string;
+  debitNoteNo?: string;
   vehicleNumber: string;
+  product?: string;
   riskDate: Date;
-  renewalDate: Date;
+  renewalDate?: Date | null;
   customerName: string;
   postalAddress: string;
   sumInsured: number;
   premiumNet: number;
   thisYearPremium?: number | null;
   insuranceCompany: string;
+  branch?: string;
   salesPerson?: string;
   agentCode?: string;
+  unSalesPerson?: string;
   special: 'ren' | 'new' | 'refund' | 'additional';
   renewalResult?: '' | 'done' | 'cancel' | 'sold';
   commissionReceived?: boolean;
@@ -45,7 +50,10 @@ function monthNumber(month: string) {
 function toRenewalView(row: RegisterRow) {
   return {
     _id: row._id,
+    entryDate: row.entryDate,
+    debitNoteNo: row.debitNoteNo || '',
     policyNumber: row.policyNumber,
+    product: row.product || '',
     vehicleNumber: row.vehicleNumber,
     fromDate: row.riskDate,
     toDate: row.renewalDate,
@@ -55,8 +63,10 @@ function toRenewalView(row: RegisterRow) {
     lastYearPremium: row.premiumNet,
     thisYearPremium: row.thisYearPremium ?? null,
     insuranceCompany: row.insuranceCompany,
+    branch: row.branch || '',
     salesPerson: row.salesPerson || '',
     speciCo: row.agentCode || '',
+    unSalesPerson: row.unSalesPerson || '',
     status: row.special,
     renewalResult: row.renewalResult || '',
     commissionReceived: row.commissionReceived === true,
@@ -70,11 +80,27 @@ function listQuery(query: Request['query']) {
   const search = typeof query.search === 'string' ? query.search.trim() : '';
   const category = typeof query.category === 'string' ? query.category : '';
   const commission = typeof query.commission === 'string' ? query.commission : '';
+  const book = typeof query.book === 'string' ? query.book : '';
+  const outcome = typeof query.outcome === 'string' ? query.outcome : '';
   const monthOfYear = month ? monthNumber(month) : null;
   const filter: Record<string, unknown> = {};
   if (monthOfYear) filter.$expr = { $eq: [{ $month: '$renewalDate' }, monthOfYear] };
+  if (book === 'motor') {
+    const legacyMotor = {
+      $or: [
+        { product: { $regex: '^motor$', $options: 'i' } },
+        { product: '' },
+        { product: null },
+        { product: { $exists: false } },
+      ],
+    };
+    filter.$and = [...(Array.isArray(filter.$and) ? filter.$and as unknown[] : []), legacyMotor];
+  }
+  if (book === 'non-motor') filter.product = { $regex: '^(?!motor$).+', $options: 'i' };
   if (category === 'cancel' || category === 'sold') filter.renewalResult = category;
   if (category === 'cancel-sold') filter.renewalResult = { $in: ['cancel', 'sold'] };
+  if (outcome === 'renewed') filter.renewalResult = 'done';
+  if (outcome === 'lost') filter.renewalResult = { $ne: 'done' };
   if (commission === 'received') filter.commissionReceived = true;
   if (commission === 'pending') filter.commissionReceived = { $ne: true };
   if (search) {
@@ -126,10 +152,14 @@ export const downloadPolicyRenewals = asyncHandler(async (req, res) => {
     email: settings.email || '',
     address: settings.address || '',
     periodLabel: search ? `${period}  ·  Search: ${search.slice(0, 40)}` : period,
+    title: 'MOTOR POLICY RENEWAL LIST',
     rows: policies.map((row) => {
       const view = toRenewalView(row);
       return {
         policyNumber: view.policyNumber,
+        debitDate: pdfDate(view.entryDate),
+        debitNoteNo: view.debitNoteNo,
+        product: view.product,
         vehicleNumber: view.vehicleNumber,
         fromDate: pdfDate(view.fromDate),
         toDate: pdfDate(view.toDate),
@@ -139,8 +169,10 @@ export const downloadPolicyRenewals = asyncHandler(async (req, res) => {
         lastYearPremium: pdfMoney(view.lastYearPremium),
         thisYearPremium: pdfMoney(view.thisYearPremium),
         insuranceCompany: view.insuranceCompany,
+        branch: view.branch,
         salesPerson: view.salesPerson,
         speciCo: view.speciCo,
+        unSalesPerson: view.unSalesPerson,
         status: view.status === 'new' ? 'New' : view.status === 'refund' ? 'Refund' : view.status === 'additional' ? 'Additional' : 'Ren',
         renewalResult: view.renewalResult === 'done' || view.renewalResult === 'cancel' || view.renewalResult === 'sold' ? view.renewalResult : '',
         contactNo: view.contactNo,

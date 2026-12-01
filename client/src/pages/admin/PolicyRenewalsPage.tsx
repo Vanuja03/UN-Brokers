@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Tag, X } from 'lucide-react';
 import { api, getErrorMessage, getFieldErrors } from '../../services/api';
-import { NonMotorPolicyRegisterSection } from './NonMotorPolicyRegisterSection';
 import { NonMotorPolicyRenewalSection } from './NonMotorPolicyRenewalSection';
 import { PolicyRegisterSection } from './PolicyRegisterSection';
+import { PolicyReportsSection } from './PolicyReportsSection';
 
 type Status = 'ren' | 'new' | 'refund' | 'additional';
 type RenewalResult = '' | 'done' | 'cancel' | 'sold';
 
 type Policy = {
   _id: string;
+  entryDate: string;
+  debitNoteNo?: string;
   policyNumber: string;
+  product?: string;
   vehicleNumber: string;
   fromDate: string;
   toDate: string;
@@ -20,8 +23,10 @@ type Policy = {
   lastYearPremium: number;
   thisYearPremium: number | null;
   insuranceCompany: string;
+  branch?: string;
   salesPerson: string;
   speciCo: string;
+  unSalesPerson?: string;
   status: Status;
   renewalResult: RenewalResult;
   commissionReceived: boolean;
@@ -153,6 +158,7 @@ export function PolicyRenewalsPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [commission, setCommission] = useState('');
+  const [outcome, setOutcome] = useState('');
   const [form, setForm] = useState<FormState>(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Policy | null>(null);
@@ -160,7 +166,7 @@ export function PolicyRenewalsPage() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<'register' | 'renewal'>('register');
+  const [tab, setTab] = useState<'register' | 'renewal' | 'reports'>('register');
   const [book, setBook] = useState<'motor' | 'non-motor'>('motor');
 
   function renewalBody(values: FormState) {
@@ -171,8 +177,8 @@ export function PolicyRenewalsPage() {
     };
   }
 
-  function load(nextMonth = month, nextSearch = search, nextCategory = category, nextCommission = commission) {
-    return api.get('/policy-renewals', { params: { month: nextMonth, search: nextSearch, category: nextCategory, commission: nextCommission } }).then((response) => setRows(response.data.data));
+  function load(nextMonth = month, nextSearch = search, nextCategory = category, nextCommission = commission, nextOutcome = outcome) {
+    return api.get('/policy-renewals', { params: { month: nextMonth, search: nextSearch, category: nextCategory, commission: nextCommission, book: 'motor', outcome: nextOutcome } }).then((response) => setRows(response.data.data));
   }
 
   useEffect(() => {
@@ -180,7 +186,7 @@ export function PolicyRenewalsPage() {
       load().catch(() => setError('Policies could not be loaded.'));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [month, search, category, commission]);
+  }, [month, search, category, commission, outcome]);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -195,7 +201,7 @@ export function PolicyRenewalsPage() {
   async function downloadList() {
     setError('');
     try {
-      const response = await api.get('/policy-renewals/pdf', { params: { month, search, category, commission }, responseType: 'blob' });
+      const response = await api.get('/policy-renewals/pdf', { params: { month, search, category, commission, book: 'motor', outcome }, responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
       const monthName = months[Number(month) - 1];
@@ -264,27 +270,29 @@ export function PolicyRenewalsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Policies</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">Motor and non-motor policies are kept in separate registers. Each register has its own renewal list. Renewal uses the risk date, the renewal date, and last year premium from that register.</p>
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Reports on this page filter that register by insurer, product, and debit date.</p>
         </div>
       </div>
       <div role="tablist" aria-label="Policy views" className="mt-5 flex flex-wrap gap-2">
         <button type="button" role="tab" aria-selected={tab === 'register'} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === 'register' ? 'bg-navy-900 text-white' : 'border border-slate-300 text-navy-900'}`} onClick={() => setTab('register')}>Policy register</button>
         <button type="button" role="tab" aria-selected={tab === 'renewal'} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === 'renewal' ? 'bg-navy-900 text-white' : 'border border-slate-300 text-navy-900'}`} onClick={() => setTab('renewal')}>Policy renewal</button>
+        <button type="button" role="tab" aria-selected={tab === 'reports'} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === 'reports' ? 'bg-navy-900 text-white' : 'border border-slate-300 text-navy-900'}`} onClick={() => setTab('reports')}>Reports</button>
       </div>
-      <div role="tablist" aria-label="Policy book" className="mt-3 flex flex-wrap gap-2">
-        <button type="button" role="tab" aria-selected={book === 'motor'} className={`rounded-full px-4 py-2 text-sm font-semibold ${book === 'motor' ? 'bg-gold text-navy-950' : 'border border-slate-300 text-navy-900'}`} onClick={() => setBook('motor')}>Motor</button>
-        <button type="button" role="tab" aria-selected={book === 'non-motor'} className={`rounded-full px-4 py-2 text-sm font-semibold ${book === 'non-motor' ? 'bg-gold text-navy-950' : 'border border-slate-300 text-navy-900'}`} onClick={() => setBook('non-motor')}>Non-motor</button>
-      </div>
-      {error && tab === 'register' && book === 'motor' ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
-      {tab === 'register' && book === 'motor' ? <PolicyRegisterSection /> : null}
-      {tab === 'register' && book === 'non-motor' ? <NonMotorPolicyRegisterSection /> : null}
+      {tab === 'renewal' ? (
+        <div role="tablist" aria-label="Policy book" className="mt-3 flex flex-wrap gap-2">
+          <button type="button" role="tab" aria-selected={book === 'motor'} className={`rounded-full px-4 py-2 text-sm font-semibold ${book === 'motor' ? 'bg-gold text-navy-950' : 'border border-slate-300 text-navy-900'}`} onClick={() => setBook('motor')}>Motor</button>
+          <button type="button" role="tab" aria-selected={book === 'non-motor'} className={`rounded-full px-4 py-2 text-sm font-semibold ${book === 'non-motor' ? 'bg-gold text-navy-950' : 'border border-slate-300 text-navy-900'}`} onClick={() => setBook('non-motor')}>Non-motor</button>
+        </div>
+      ) : null}
+      {tab === 'register' ? <PolicyRegisterSection /> : null}
+      {tab === 'reports' ? <PolicyReportsSection /> : null}
       {tab === 'renewal' && book === 'non-motor' ? <NonMotorPolicyRenewalSection /> : null}
       {tab === 'renewal' && book === 'motor' ? (
       <>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">Policy renewal</h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">From date is the risk date, to date is the renewal date, and last year premium is the premium net. Enter this year premium and save it on the policy.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">Motor is the Motor product code. Renewal shows policies marked Done. Lost renewal is every policy that is not marked Done.</p>
         </div>
         <button type="button" className="rounded-full border border-navy-900 px-4 py-2 text-sm font-semibold text-navy-900" onClick={() => void downloadList()}>Download PDF</button>
       </div>
@@ -293,6 +301,11 @@ export function PolicyRenewalsPage() {
         <select className="field" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filter by renewal month">
           <option value="">All months</option>
           {months.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}
+        </select>
+        <select className="field" value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label="Filter by renewal or lost renewal">
+          <option value="">All renewal statuses</option>
+          <option value="renewed">Renewal</option>
+          <option value="lost">Lost renewal</option>
         </select>
         <select className="field" value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Filter by cancel or sold">
           <option value="">All renewal marks</option>
@@ -390,32 +403,37 @@ export function PolicyRenewalsPage() {
       ) : null}
 
       <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="min-w-[88rem] w-full text-left text-sm">
+        <table className="min-w-[120rem] w-full text-left text-sm">
           <thead className="bg-navy-900 text-white">
             <tr>
-              {['Policy no', 'Vehicle no', 'From (risk date)', 'To (renewal date)', 'Customer', 'Address', 'Sum insured', 'Last year premium', 'This year premium', 'Insurer', 'Sales person', 'Broker code', 'Policy status', 'Contact', 'Renewal', 'Remarks', 'Actions'].map((heading) => (
+              {['Debit date', 'Risk date', 'Renewal date', 'Debit note no', 'Policy no', 'Vehicle no', 'Product code', 'Status', 'Insured name', 'Postal address', 'Sum insured', 'Premium EX RCC/TC', 'This year premium', 'Insurance company', 'Branch', 'Sales person', 'Broker code', 'UN sales code', 'Contact no', 'Renewal', 'Remarks', 'Actions'].map((heading) => (
                 <th key={heading} className="whitespace-nowrap px-3 py-2 font-semibold">{heading}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td className="px-3 py-4 text-slate-600" colSpan={17}>{month || search || category || commission ? 'No policies match this filter.' : 'No registered policies yet.'}</td></tr>
+              <tr><td className="px-3 py-4 text-slate-600" colSpan={22}>{month || search || category || commission || outcome ? 'No policies match this filter.' : 'No registered policies yet.'}</td></tr>
             ) : rows.map((row) => (
               <tr key={row._id} className="border-t border-slate-200 align-top">
-                <td className="px-3 py-2 font-semibold">{row.policyNumber}</td>
-                <td className="px-3 py-2">{row.vehicleNumber}</td>
+                <td className="whitespace-nowrap px-3 py-2">{day(row.entryDate)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.fromDate)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.toDate)}</td>
+                <td className="px-3 py-2">{row.debitNoteNo}</td>
+                <td className="px-3 py-2 font-semibold">{row.policyNumber}</td>
+                <td className="px-3 py-2">{row.vehicleNumber}</td>
+                <td className="px-3 py-2">{row.product}</td>
+                <td className="px-3 py-2">{statusLabel[row.status]}</td>
                 <td className="px-3 py-2">{row.customerName}</td>
                 <td className="max-w-48 px-3 py-2">{row.postalAddress}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.sumInsured)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.lastYearPremium)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.thisYearPremium)}</td>
                 <td className="px-3 py-2">{row.insuranceCompany}</td>
+                <td className="px-3 py-2">{row.branch}</td>
                 <td className="px-3 py-2">{row.salesPerson}</td>
                 <td className="px-3 py-2">{row.speciCo}</td>
-                <td className="px-3 py-2">{statusLabel[row.status]}</td>
+                <td className="px-3 py-2">{row.unSalesPerson}</td>
                 <td className="whitespace-nowrap px-3 py-2">{row.contactNo}</td>
                 <td className="whitespace-nowrap px-3 py-2">
                   <div className="flex gap-1">

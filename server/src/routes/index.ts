@@ -59,7 +59,6 @@ import {
   listNonMotorQuotationSlips,
   updateNonMotorQuotationSlip,
 } from '../controllers/nonMotorQuotationSlipController.js';
-import { receiveDebitNote, scanDebitNote } from '../controllers/debitNoteScanController.js';
 import {
   createDebitAdvice,
   downloadDebitAdvice,
@@ -70,6 +69,8 @@ import {
 import {
   createPolicyRegister,
   deletePolicyRegister,
+  downloadPolicyRegisterReport,
+  listPolicyRegisterReport,
   listPolicyRegisters,
   updatePolicyRegister,
 } from '../controllers/policyRegisterController.js';
@@ -103,6 +104,7 @@ import { debitAdviceSchema } from '../validators/debitAdvice.js';
 import { nonMotorQuotationSlipSchema } from '../validators/nonMotorQuotationSlip.js';
 import { nonMotorPolicyRegisterSchema } from '../validators/nonMotorPolicyRegister.js';
 import { policyRegisterSchema } from '../validators/policyRegister.js';
+import { policyReportPdfSchema } from '../validators/policyReport.js';
 import { policyRenewalUpdateSchema } from '../validators/policyRenewal.js';
 
 export const router = Router();
@@ -132,8 +134,9 @@ router.patch('/quotes/:id/status', ...staff, updateQuoteStatus);
 router.patch('/quotes/:id', ...staff, updateQuote);
 router.delete('/quotes/:id', ...staff, archiveQuote);
 
+router.get('/policy-registers/report', requireAuth, listPolicyRegisterReport);
+router.post('/policy-registers/report/pdf', ...staff, validateBody(policyReportPdfSchema), downloadPolicyRegisterReport);
 router.get('/policy-registers', requireAuth, listPolicyRegisters);
-router.post('/policy-registers/scan', ...staff, receiveDebitNote, scanDebitNote);
 router.post('/policy-registers', ...staff, validateBody(policyRegisterSchema), createPolicyRegister);
 router.patch('/policy-registers/:id', ...staff, validateBody(policyRegisterSchema), updatePolicyRegister);
 router.delete('/policy-registers/:id', ...staff, deletePolicyRegister);

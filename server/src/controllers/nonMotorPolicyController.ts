@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import { NonMotorPolicyRegister } from '../models/NonMotorPolicyRegister.js';
+import { PolicyRegister } from '../models/PolicyRegister.js';
 import { recordAudit } from '../services/audit.js';
 import { nonMotorRenewalColumns, renderPolicyRenewalPdf } from '../services/policyRenewalPdf.js';
 import { ensureSettings } from '../services/settings.js';
@@ -28,8 +29,11 @@ type RegisterRow = {
   premiumExRccTc: number;
   thisYearPremium?: number | null;
   insuranceCompany: string;
+  branch?: string;
   salesPerson?: string;
   agentCode?: string;
+  unSalesPerson?: string;
+  telephone?: string;
   special: Status;
   renewalResult?: RenewalResult;
   commissionReceived?: boolean;
@@ -54,9 +58,12 @@ function statusText(status: Status) {
   return 'Ren';
 }
 
-function toRenewalView(row: RegisterRow) {
+function toRenewalView(row: RegisterRow, source: 'non-motor' | 'register' = 'non-motor') {
   return {
     _id: row._id,
+    source,
+    entryDate: row.debitDate,
+    debitNoteNo: row.debitNoteNo || '',
     policyNumber: row.policyNumber,
     product: row.product,
     fromDate: row.riskDate,
@@ -68,8 +75,11 @@ function toRenewalView(row: RegisterRow) {
     lastYearPremium: row.premiumExRccTc,
     thisYearPremium: row.thisYearPremium ?? null,
     insuranceCompany: row.insuranceCompany,
+    branch: row.branch || '',
     salesPerson: row.salesPerson || '',
     speciCo: row.agentCode || '',
+    unSalesPerson: row.unSalesPerson || '',
+    contactNo: row.telephone || '',
     status: row.special,
     renewalResult: row.renewalResult || '',
     commissionReceived: row.commissionReceived === true,
@@ -77,16 +87,82 @@ function toRenewalView(row: RegisterRow) {
   };
 }
 
+function unifiedRenewalView(row: {
+  _id: unknown;
+  entryDate: Date;
+  riskDate: Date;
+  renewalDate?: Date | null;
+  debitNoteNo?: string;
+  customerName: string;
+  postalAddress?: string;
+  locationAddress?: string;
+  sumInsured: number;
+  policyNumber: string;
+  product?: string;
+  premiumNet: number;
+  thisYearPremium?: number | null;
+  insuranceCompany: string;
+  branch?: string;
+  salesPerson?: string;
+  agentCode?: string;
+  unSalesPerson?: string;
+  telephone?: string;
+  special: Status;
+  renewalResult?: RenewalResult;
+  commissionReceived?: boolean;
+  remarks?: string;
+}) {
+  return toRenewalView({
+    _id: row._id,
+    debitDate: row.entryDate,
+    riskDate: row.riskDate,
+    debitNoteNo: row.debitNoteNo,
+    customerName: row.customerName,
+    postalAddress: row.postalAddress,
+    locationAddress: row.locationAddress,
+    sumInsured: row.sumInsured,
+    policyNumber: row.policyNumber,
+    product: row.product || '',
+    renewalDate: row.renewalDate,
+    premiumExRccTc: row.premiumNet,
+    thisYearPremium: row.thisYearPremium,
+    insuranceCompany: row.insuranceCompany,
+    branch: row.branch,
+    salesPerson: row.salesPerson,
+    agentCode: row.agentCode,
+    unSalesPerson: row.unSalesPerson,
+    telephone: row.telephone,
+    special: row.special,
+    renewalResult: row.renewalResult,
+    commissionReceived: row.commissionReceived,
+    remarks: row.remarks,
+  }, 'register');
+}
+
+async function nonMotorRenewalRows(query: Request['query']) {
+  const { filter } = listQuery(query);
+  const [legacy, unified] = await Promise.all([
+    NonMotorPolicyRegister.find(filter).sort({ renewalDate: 1, customerName: 1 }).limit(500),
+    PolicyRegister.find({ ...filter, product: { $regex: '^(?!motor$).+', $options: 'i' } }).sort({ renewalDate: 1, customerName: 1 }).limit(500),
+  ]);
+  return [...legacy.map((row) => toRenewalView(row)), ...unified.map((row) => unifiedRenewalView(row))]
+    .sort((left, right) => new Date(left.toDate || 0).getTime() - new Date(right.toDate || 0).getTime())
+    .slice(0, 500);
+}
+
 function listQuery(query: Request['query']) {
   const month = typeof query.month === 'string' ? query.month : '';
   const search = typeof query.search === 'string' ? query.search.trim() : '';
   const category = typeof query.category === 'string' ? query.category : '';
   const commission = typeof query.commission === 'string' ? query.commission : '';
+  const outcome = typeof query.outcome === 'string' ? query.outcome : '';
   const monthOfYear = month ? monthNumber(month) : null;
   const filter: Record<string, unknown> = {};
   if (monthOfYear) filter.$expr = { $eq: [{ $month: '$renewalDate' }, monthOfYear] };
   if (category === 'cancel' || category === 'sold') filter.renewalResult = category;
   if (category === 'cancel-sold') filter.renewalResult = { $in: ['cancel', 'sold'] };
+  if (outcome === 'renewed') filter.renewalResult = 'done';
+  if (outcome === 'lost') filter.renewalResult = { $ne: 'done' };
   if (commission === 'received') filter.commissionReceived = true;
   if (commission === 'pending') filter.commissionReceived = { $ne: true };
   if (search) {
@@ -146,14 +222,12 @@ export const deleteNonMotorPolicyRegister = asyncHandler(async (req, res) => {
 });
 
 export const listNonMotorPolicyRenewals = asyncHandler(async (req, res) => {
-  const { filter } = listQuery(req.query);
-  const rows = await NonMotorPolicyRegister.find(filter).sort({ renewalDate: 1, customerName: 1 }).limit(500);
-  sendData(res, rows.map((row) => toRenewalView(row)));
+  sendData(res, await nonMotorRenewalRows(req.query));
 });
 
 export const downloadNonMotorPolicyRenewals = asyncHandler(async (req, res) => {
-  const { monthOfYear, search, filter } = listQuery(req.query);
-  const policies = await NonMotorPolicyRegister.find(filter).sort({ renewalDate: 1, customerName: 1 }).limit(500);
+  const { monthOfYear, search } = listQuery(req.query);
+  const policies = await nonMotorRenewalRows(req.query);
   const settings = await ensureSettings();
   const period = monthOfYear ? monthNames[monthOfYear - 1] : 'All months';
   const pdf = await renderPolicyRenewalPdf({
@@ -164,10 +238,10 @@ export const downloadNonMotorPolicyRenewals = asyncHandler(async (req, res) => {
     periodLabel: search ? `${period}  ·  Search: ${search.slice(0, 40)}` : period,
     title: 'NON-MOTOR POLICY RENEWAL LIST',
     columns: nonMotorRenewalColumns,
-    rows: policies.map((row) => {
-      const view = toRenewalView(row);
-      return {
+    rows: policies.map((view) => ({
         policyNumber: view.policyNumber,
+        debitDate: pdfDate(view.entryDate),
+        debitNoteNo: view.debitNoteNo,
         product: view.product,
         vehicleNumber: '',
         fromDate: pdfDate(view.fromDate),
@@ -179,14 +253,15 @@ export const downloadNonMotorPolicyRenewals = asyncHandler(async (req, res) => {
         lastYearPremium: pdfMoney(view.lastYearPremium),
         thisYearPremium: pdfMoney(view.thisYearPremium),
         insuranceCompany: view.insuranceCompany,
+        branch: view.branch,
         salesPerson: view.salesPerson,
         speciCo: view.speciCo,
+        unSalesPerson: view.unSalesPerson,
         status: statusText(view.status),
         renewalResult: view.renewalResult === 'done' || view.renewalResult === 'cancel' || view.renewalResult === 'sold' ? view.renewalResult : '',
-        contactNo: '',
+        contactNo: view.contactNo,
         remarks: view.remarks,
-      };
-    }),
+      })),
   });
   const filename = monthOfYear ? `non-motor-policy-renewals-${period.toLowerCase()}.pdf` : 'non-motor-policy-renewals.pdf';
   res.setHeader('Content-Type', 'application/pdf');

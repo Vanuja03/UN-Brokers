@@ -46,6 +46,23 @@ const rate = z.preprocess((value) => {
   if (Number(value) > 100) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a rate up to 100.' });
 }).transform((value) => Number(value)));
 
+const optionalMoney = z.preprocess((value) => {
+  if (value == null || value === '') return '';
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/,/g, '').replace(/^(?:rs\.?|lkr)\s*/i, '');
+}, z.string().superRefine((value, ctx) => {
+  if (!value) return;
+  if (!/^\d+(\.\d{1,2})?$/.test(value)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid amount.' });
+  else if (Number(value) > 1_000_000_000) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Amount is too large.' });
+}).transform((value) => (value ? Number(value) : null)));
+
+const ceylincoBranches = ['MH', 'BP', 'MM', 'BM', 'MO', 'HO', 'WD', 'PD'];
+
+function isCeylinco(name: string) {
+  return /ceylinco/i.test(name);
+}
+
 export const nonMotorPolicyRegisterSchema = z.object({
   debitDate: day,
   riskDate: day,
@@ -57,6 +74,8 @@ export const nonMotorPolicyRegisterSchema = z.object({
   policyNumber: textField(1, 80),
   product: textField(1, 80),
   renewalDate: optionalDay,
+  vehicleNumber: optionalText(30),
+  deptVehicleNo: optionalText(30),
   premiumExRccTc: money(true),
   premiumRcc: money(false),
   premiumTc: money(false),
@@ -64,28 +83,47 @@ export const nonMotorPolicyRegisterSchema = z.object({
   exCommissionRate: rate,
   rccCommissionRate: rate,
   tcCommissionRate: rate,
+  receivedExCommission: optionalMoney,
+  receivedRccCommission: optionalMoney,
+  receivedTcCommission: optionalMoney,
+  paidAmount: optionalMoney,
+  dueAmount: optionalMoney,
   insuranceCompany: textField(1, 160),
+  branch: z.string().trim().toUpperCase().max(10).optional().default(''),
   salesPerson: optionalText(120),
   agentCode: optionalText(80),
   special: z.enum(['ren', 'new', 'refund', 'additional'], { errorMap: () => ({ message: 'Choose a policy status.' }) }),
+  telephone: z.string().trim().superRefine((value, ctx) => {
+    if (!value) return;
+    if (!/^\+?[0-9]{9,15}$/.test(value.replace(/[\s()-]/g, ''))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter a valid telephone number.' });
+    }
+  }).transform((value) => value.replace(/[\s()-]/g, '')),
+  unSalesPerson: optionalText(120),
   commissionReceived: z.boolean().optional().default(false),
   commissionReference: optionalText(40),
   commissionReceivedDate: optionalDay,
 }).superRefine((value, ctx) => {
-  if (!value.commissionReceived) return;
-  if (!value.commissionReference?.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter the BR or NIC.', path: ['commissionReference'] });
-  if (!value.commissionReceivedDate) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter the received date.', path: ['commissionReceivedDate'] });
+  if (!isCeylinco(value.insuranceCompany)) return;
+  if (!ceylincoBranches.includes(value.branch || '')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Choose a Ceylinco branch.', path: ['branch'] });
+  }
 }).transform((value) => ({
   ...value,
   debitNoteNo: value.debitNoteNo ?? '',
   postalAddress: value.postalAddress ?? '',
   locationAddress: value.locationAddress ?? '',
+  vehicleNumber: value.vehicleNumber ?? '',
+  deptVehicleNo: value.deptVehicleNo ?? '',
   salesPerson: value.salesPerson ?? '',
   agentCode: value.agentCode ?? '',
+  telephone: value.telephone ?? '',
+  unSalesPerson: value.unSalesPerson ?? '',
+  branch: isCeylinco(value.insuranceCompany) ? (value.branch ?? '') : '',
   renewalDate: value.renewalDate || null,
-  commissionReceived: value.commissionReceived === true,
-  commissionReference: value.commissionReceived ? (value.commissionReference ?? '').trim() : '',
-  commissionReceivedDate: value.commissionReceived ? value.commissionReceivedDate : null,
+  commissionReference: (value.commissionReference ?? '').trim(),
+  commissionReceivedDate: value.commissionReceivedDate || null,
+  commissionReceived: Boolean(value.commissionReceivedDate) || value.receivedExCommission != null || value.receivedRccCommission != null || value.receivedTcCommission != null,
   exCommission: percent(value.premiumExRccTc, value.exCommissionRate),
   rccCommission: percent(value.premiumRcc, value.rccCommissionRate),
   tcCommission: percent(value.premiumTc, value.tcCommissionRate),

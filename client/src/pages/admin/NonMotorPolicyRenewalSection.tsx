@@ -7,6 +7,9 @@ type RenewalResult = '' | 'done' | 'cancel' | 'sold';
 
 type Policy = {
   _id: string;
+  source?: 'register' | 'non-motor';
+  entryDate?: string;
+  debitNoteNo?: string;
   policyNumber: string;
   product: string;
   fromDate: string;
@@ -18,8 +21,11 @@ type Policy = {
   lastYearPremium: number;
   thisYearPremium: number | null;
   insuranceCompany: string;
+  branch?: string;
   salesPerson: string;
   speciCo: string;
+  unSalesPerson?: string;
+  contactNo?: string;
   status: Status;
   renewalResult: RenewalResult;
   commissionReceived: boolean;
@@ -56,6 +62,7 @@ export function NonMotorPolicyRenewalSection() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [commission, setCommission] = useState('');
+  const [outcome, setOutcome] = useState('');
   const [form, setForm] = useState<FormState>({ thisYearPremium: '', renewalResult: '', remarks: '' });
   const [editing, setEditing] = useState<Policy | null>(null);
   const [viewing, setViewing] = useState<Policy | null>(null);
@@ -63,8 +70,12 @@ export function NonMotorPolicyRenewalSection() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [saving, setSaving] = useState(false);
 
-  function load(nextMonth = month, nextSearch = search, nextCategory = category, nextCommission = commission) {
-    return api.get('/non-motor-policy-renewals', { params: { month: nextMonth, search: nextSearch, category: nextCategory, commission: nextCommission } }).then((response) => setRows(response.data.data));
+  function renewalPath(row: Policy) {
+    return row.source === 'register' ? `/policy-renewals/${row._id}` : `/non-motor-policy-renewals/${row._id}`;
+  }
+
+  function load(nextMonth = month, nextSearch = search, nextCategory = category, nextCommission = commission, nextOutcome = outcome) {
+    return api.get('/non-motor-policy-renewals', { params: { month: nextMonth, search: nextSearch, category: nextCategory, commission: nextCommission, outcome: nextOutcome } }).then((response) => setRows(response.data.data));
   }
 
   useEffect(() => {
@@ -72,12 +83,12 @@ export function NonMotorPolicyRenewalSection() {
       load().catch(() => setError('Policies could not be loaded.'));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [month, search, category, commission]);
+  }, [month, search, category, commission, outcome]);
 
   async function downloadList() {
     setError('');
     try {
-      const response = await api.get('/non-motor-policy-renewals/pdf', { params: { month, search, category, commission }, responseType: 'blob' });
+      const response = await api.get('/non-motor-policy-renewals/pdf', { params: { month, search, category, commission, outcome }, responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
       const monthName = months[Number(month) - 1];
@@ -125,8 +136,7 @@ export function NonMotorPolicyRenewalSection() {
     setError('');
     setFieldErrors({});
     try {
-      await api.patch(`/non-motor-policy-renewals/${editing._id}`, form);
-      setEditing(null);
+      await api.patch(renewalPath(editing), form);
       await load();
     } catch (saveError) {
       const nextErrors: Partial<Record<keyof FormState, string>> = {};
@@ -144,7 +154,7 @@ export function NonMotorPolicyRenewalSection() {
     setError('');
     const next = row.renewalResult === renewalResult ? '' : renewalResult;
     try {
-      await api.patch(`/non-motor-policy-renewals/${row._id}`, {
+      await api.patch(renewalPath(row), {
         thisYearPremium: row.thisYearPremium == null ? '' : String(row.thisYearPremium),
         renewalResult: next,
         remarks: row.remarks || '',
@@ -161,7 +171,7 @@ export function NonMotorPolicyRenewalSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">Non-motor policy renewal</h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">From date is the risk date, to date is the renewal date, and last year premium is the premium excluding RCC/TC. Enter this year premium and save it on the policy.</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">Every product code except Motor. Renewal shows policies marked Done. Lost renewal is every other policy.</p>
         </div>
         <button type="button" className="rounded-full border border-navy-900 px-4 py-2 text-sm font-semibold text-navy-900" onClick={() => void downloadList()}>Download PDF</button>
       </div>
@@ -170,6 +180,11 @@ export function NonMotorPolicyRenewalSection() {
         <select className="field" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filter by renewal month">
           <option value="">All months</option>
           {months.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}
+        </select>
+        <select className="field" value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label="Filter by renewal or lost renewal">
+          <option value="">All renewal statuses</option>
+          <option value="renewed">Renewal</option>
+          <option value="lost">Lost renewal</option>
         </select>
         <select className="field" value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Filter by cancel or sold">
           <option value="">All renewal marks</option>
@@ -260,23 +275,26 @@ export function NonMotorPolicyRenewalSection() {
       ) : null}
 
       <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="min-w-[96rem] w-full text-left text-sm">
+        <table className="min-w-[120rem] w-full text-left text-sm">
           <thead className="bg-navy-900 text-white">
             <tr>
-              {['Policy no', 'Product', 'From (risk date)', 'To (renewal date)', 'Customer', 'Address', 'Location', 'Sum insured', 'Last year premium', 'This year premium', 'Insurer', 'Sales person', 'Broker code', 'Policy status', 'Renewal', 'Remarks', 'Actions'].map((heading) => (
+              {['Debit date', 'Risk date', 'Renewal date', 'Debit note no', 'Policy no', 'Product code', 'Status', 'Insured name', 'Postal address', 'Location address', 'Sum insured', 'Premium EX RCC/TC', 'This year premium', 'Insurance company', 'Branch', 'Sales person', 'Broker code', 'UN sales code', 'Contact no', 'Renewal', 'Remarks', 'Actions'].map((heading) => (
                 <th key={heading} className="whitespace-nowrap px-3 py-2 font-semibold">{heading}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td className="px-3 py-4 text-slate-600" colSpan={17}>{month || search || category || commission ? 'No policies match this filter.' : 'No registered policies yet.'}</td></tr>
+              <tr><td className="px-3 py-4 text-slate-600" colSpan={22}>{month || search || category || commission || outcome ? 'No policies match this filter.' : 'No registered policies yet.'}</td></tr>
             ) : rows.map((row) => (
-              <tr key={row._id} className="border-t border-slate-200 align-top">
-                <td className="px-3 py-2 font-semibold">{row.policyNumber}</td>
-                <td className="px-3 py-2">{row.product}</td>
+              <tr key={`${row.source || 'non-motor'}-${row._id}`} className="border-t border-slate-200 align-top">
+                <td className="whitespace-nowrap px-3 py-2">{day(row.entryDate || '')}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.fromDate)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.toDate)}</td>
+                <td className="px-3 py-2">{row.debitNoteNo}</td>
+                <td className="px-3 py-2 font-semibold">{row.policyNumber}</td>
+                <td className="px-3 py-2">{row.product}</td>
+                <td className="px-3 py-2">{statusLabel[row.status]}</td>
                 <td className="px-3 py-2">{row.customerName}</td>
                 <td className="max-w-48 px-3 py-2">{row.postalAddress}</td>
                 <td className="max-w-48 px-3 py-2">{row.locationAddress}</td>
@@ -284,9 +302,11 @@ export function NonMotorPolicyRenewalSection() {
                 <td className="whitespace-nowrap px-3 py-2">{money(row.lastYearPremium)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.thisYearPremium)}</td>
                 <td className="px-3 py-2">{row.insuranceCompany}</td>
+                <td className="px-3 py-2">{row.branch}</td>
                 <td className="px-3 py-2">{row.salesPerson}</td>
                 <td className="px-3 py-2">{row.speciCo}</td>
-                <td className="px-3 py-2">{statusLabel[row.status]}</td>
+                <td className="px-3 py-2">{row.unSalesPerson}</td>
+                <td className="whitespace-nowrap px-3 py-2">{row.contactNo}</td>
                 <td className="whitespace-nowrap px-3 py-2">
                   <div className="flex gap-1">
                     {renewalChoices.map((choice) => {
