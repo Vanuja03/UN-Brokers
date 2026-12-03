@@ -151,6 +151,89 @@ export const listPolicyRegisterReport = asyncHandler(async (req, res) => {
   sendData(res, rows);
 });
 
+const incentiveSales = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'] as const;
+const incentiveProducts = ['Motor', 'Fire', 'Miscellaneous', 'Marine', 'Health'] as const;
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function incentivePercent(amount: number, rate: number) {
+  return Math.round((Math.round(amount * 100) * rate) / 100) / 100;
+}
+
+function roundMoney(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function incentiveProduct(value?: string) {
+  const text = (value || '').trim().toLowerCase();
+  if (text === 'motor') return 'Motor';
+  if (text === 'fire') return 'Fire';
+  if (text === 'miscellaneous') return 'Miscellaneous';
+  if (text === 'marine') return 'Marine';
+  if (text === 'health' || text === 'medical') return 'Health';
+  return '';
+}
+
+function emptyIncentive() {
+  return { ex: 0, rcc: 0, tc: 0 };
+}
+
+export const listUnSalesIncentiveReport = asyncHandler(async (req, res) => {
+  const requested = Number(req.query.year);
+  const year = Number.isInteger(requested) && requested >= 2000 && requested <= 2100 ? requested : new Date().getFullYear();
+  const settings = await ensureSettings();
+  const rates = new Map<string, { exRcc: number; rcc: number; tc: number }>();
+  for (const rate of settings.unSalesIncentiveRates || []) {
+    rates.set(`${rate.salesCode}|${rate.product}`, { exRcc: rate.exRcc || 0, rcc: rate.rcc || 0, tc: rate.tc || 0 });
+  }
+  const buckets = incentiveSales.map(() => Array.from({ length: 12 }, emptyIncentive));
+  const rows = await registerRows(reportDay(`${year}-01-01`, false), reportDay(`${year}-12-31`, true), 5000);
+  for (const row of rows) {
+    const sales = incentiveSales.find((name) => name.toLowerCase() === (row.unSalesPerson || '').trim().toLowerCase());
+    const product = incentiveProduct(row.product);
+    const debit = row.entryDate ? new Date(row.entryDate) : null;
+    if (!sales || !product || !debit || Number.isNaN(debit.getTime()) || debit.getUTCFullYear() !== year) continue;
+    const rate = rates.get(`${sales}|${product}`);
+    if (!rate) continue;
+    const bucket = buckets[incentiveSales.indexOf(sales)][debit.getUTCMonth()];
+    bucket.ex = roundMoney(bucket.ex + incentivePercent(row.premiumNet || 0, rate.exRcc));
+    bucket.rcc = roundMoney(bucket.rcc + incentivePercent(row.premiumRcc || 0, rate.rcc));
+    bucket.tc = roundMoney(bucket.tc + incentivePercent(row.premiumTc || 0, rate.tc));
+  }
+  const people = incentiveSales.map((salesCode, index) => {
+    const months = buckets[index].map((bucket, month) => ({
+      month: month + 1,
+      label: monthNames[month],
+      ...bucket,
+      total: roundMoney(bucket.ex + bucket.rcc + bucket.tc),
+    }));
+    const total = months.reduce((sum, month) => ({
+      ex: roundMoney(sum.ex + month.ex),
+      rcc: roundMoney(sum.rcc + month.rcc),
+      tc: roundMoney(sum.tc + month.tc),
+    }), emptyIncentive());
+    return { salesCode, months, total: { ...total, total: roundMoney(total.ex + total.rcc + total.tc) } };
+  });
+  const totalMonths = monthNames.map((label, month) => {
+    const summed = people.reduce((sum, person) => ({
+      ex: roundMoney(sum.ex + person.months[month].ex),
+      rcc: roundMoney(sum.rcc + person.months[month].rcc),
+      tc: roundMoney(sum.tc + person.months[month].tc),
+    }), emptyIncentive());
+    return { month: month + 1, label, ...summed, total: roundMoney(summed.ex + summed.rcc + summed.tc) };
+  });
+  const grand = totalMonths.reduce((sum, month) => ({
+    ex: roundMoney(sum.ex + month.ex),
+    rcc: roundMoney(sum.rcc + month.rcc),
+    tc: roundMoney(sum.tc + month.tc),
+  }), emptyIncentive());
+  sendData(res, {
+    year,
+    products: incentiveProducts,
+    people,
+    total: { months: totalMonths, ...grand, total: roundMoney(grand.ex + grand.rcc + grand.tc) },
+  });
+});
+
 export const downloadPolicyRegisterReport = asyncHandler(async (req, res) => {
   const settings = await ensureSettings();
   const pdf = await renderPolicyReportPdf({

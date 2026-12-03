@@ -72,6 +72,7 @@ import {
   downloadPolicyRegisterReport,
   listPolicyRegisterReport,
   listPolicyRegisters,
+  listUnSalesIncentiveReport,
   updatePolicyRegister,
 } from '../controllers/policyRegisterController.js';
 import {
@@ -93,8 +94,9 @@ import {
   updateNonMotorPolicyRegister,
   updateNonMotorPolicyRenewal,
 } from '../controllers/nonMotorPolicyController.js';
-import { adminSettings, createStaff, listAudit, listStaff, publicSettings, updateSettings, updateStaff } from '../controllers/settingsController.js';
+import { adminSettings, createStaff, listAudit, listStaff, publicSettings, updatePolicyRegisterSettings, updateSettings, updateStaff } from '../controllers/settingsController.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireIncentiveAccess } from '../middleware/incentiveAccess.js';
 import { requireCsrf } from '../middleware/csrf.js';
 import { authLimiter, inquiryLimiter } from '../middleware/rateLimits.js';
 import { validateBody } from '../middleware/validate.js';
@@ -105,6 +107,7 @@ import { nonMotorQuotationSlipSchema } from '../validators/nonMotorQuotationSlip
 import { nonMotorPolicyRegisterSchema } from '../validators/nonMotorPolicyRegister.js';
 import { policyRegisterSchema } from '../validators/policyRegister.js';
 import { policyReportPdfSchema } from '../validators/policyReport.js';
+import { policyRegisterSettingsSchema } from '../validators/policyRegisterSettings.js';
 import { policyRenewalUpdateSchema } from '../validators/policyRenewal.js';
 
 export const router = Router();
@@ -135,6 +138,7 @@ router.patch('/quotes/:id', ...staff, updateQuote);
 router.delete('/quotes/:id', ...staff, archiveQuote);
 
 router.get('/policy-registers/report', requireAuth, listPolicyRegisterReport);
+router.get('/policy-registers/incentive-report', requireAuth, requireIncentiveAccess, listUnSalesIncentiveReport);
 router.post('/policy-registers/report/pdf', ...staff, validateBody(policyReportPdfSchema), downloadPolicyRegisterReport);
 router.get('/policy-registers', requireAuth, listPolicyRegisters);
 router.post('/policy-registers', ...staff, validateBody(policyRegisterSchema), createPolicyRegister);
@@ -218,6 +222,7 @@ router.put('/insurance/:slug', ...admin, validateBody(insuranceContentSchema), u
 
 router.get('/settings/public', publicSettings);
 router.get('/settings', requireAuth, requireRole('admin'), adminSettings);
+router.put('/settings/policy-register', ...admin, requireIncentiveAccess, validateBody(policyRegisterSettingsSchema), updatePolicyRegisterSettings);
 router.put('/settings', ...admin, validateBody(settingsSchema), updateSettings);
 
 router.get('/admin/staff', requireAuth, listStaff);

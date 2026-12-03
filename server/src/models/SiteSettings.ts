@@ -10,6 +10,17 @@ const socialSchema = new Schema(
   { _id: false },
 );
 
+const unSalesRateSchema = new Schema(
+  {
+    salesCode: { type: String, required: true, maxlength: 40 },
+    product: { type: String, required: true, maxlength: 40 },
+    exRcc: { type: Number, default: 0, min: 0, max: 100 },
+    rcc: { type: Number, default: 0, min: 0, max: 100 },
+    tc: { type: Number, default: 0, min: 0, max: 100 },
+  },
+  { _id: false },
+);
+
 const settingsSchema = new Schema(
   {
     companyName: { type: String, required: true, maxlength: 160 },
@@ -39,6 +50,7 @@ const settingsSchema = new Schema(
       ],
       default: [],
     },
+    unSalesIncentiveRates: { type: [unSalesRateSchema], default: [] },
   },
   { timestamps: true },
 );

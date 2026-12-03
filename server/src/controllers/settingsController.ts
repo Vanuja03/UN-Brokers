@@ -7,15 +7,22 @@ import { sendData } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { staffCreateSchema, staffUpdateSchema } from '../validators/content.js';
+import { policyRegisterSettingsSchema } from '../validators/policyRegisterSettings.js';
+import { canManageIncentives } from '../middleware/incentiveAccess.js';
 
 export const publicSettings = asyncHandler(async (_req, res) => {
   const settings = await ensureSettings();
   sendData(res, toPublicSettings(settings));
 });
 
-export const adminSettings = asyncHandler(async (_req, res) => {
+export const adminSettings = asyncHandler(async (req, res) => {
   const settings = await ensureSettings();
-  sendData(res, settings);
+  const data = settings.toObject();
+  if (canManageIncentives(req.admin?.email)) {
+    sendData(res, data);
+    return;
+  }
+  sendData(res, Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'unSalesIncentiveRates')));
 });
 
 export const updateSettings = asyncHandler(async (req, res) => {
@@ -24,6 +31,15 @@ export const updateSettings = asyncHandler(async (req, res) => {
   await settings.save();
   await recordAudit(req, 'settings_update', 'settings', settings.id);
   sendData(res, settings, 'Settings saved.');
+});
+
+export const updatePolicyRegisterSettings = asyncHandler(async (req, res) => {
+  const parsed = policyRegisterSettingsSchema.parse(req.body);
+  const settings = await ensureSettings();
+  settings.set('unSalesIncentiveRates', parsed.rates);
+  await settings.save();
+  await recordAudit(req, 'policy_register_settings_update', 'settings', settings.id);
+  sendData(res, { rates: settings.unSalesIncentiveRates }, 'Policy register settings saved.');
 });
 
 export const listStaff = asyncHandler(async (_req, res) => {

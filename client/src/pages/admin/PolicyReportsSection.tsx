@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/api';
+import { canManageIncentives } from '../../content/incentiveAccess';
+import { useAuth } from '../../context/AuthContext';
+import { UnSalesIncentiveReport } from './UnSalesIncentiveReport';
 
 type PolicyStatus = 'ren' | 'new' | 'refund' | 'additional';
-type ReportId = 'motor' | 'non-motor' | 'ircsl-motor' | 'ircsl-non-motor' | 'quarterly';
+type ReportId = 'motor' | 'non-motor' | 'ircsl-motor' | 'ircsl-non-motor' | 'quarterly' | 'incentive';
 type SectionId = 'motor' | 'fire' | 'marine' | 'miscellaneous' | 'health';
 
 type ReportRow = {
@@ -43,6 +46,7 @@ type ReportRow = {
 type Column = {
   key: string;
   label: string;
+  full?: string;
   money?: boolean;
   value: (row: ReportRow) => string;
   amount: (row: ReportRow) => number | null;
@@ -54,6 +58,7 @@ const reports: { id: ReportId; label: string }[] = [
   { id: 'ircsl-motor', label: 'IRCSL motor' },
   { id: 'ircsl-non-motor', label: 'IRCSL non-motor' },
   { id: 'quarterly', label: 'Quarterly returns' },
+  { id: 'incentive', label: 'UN sales incentive' },
 ];
 
 const companies: { id: string; label: string; match: RegExp }[] = [
@@ -114,13 +119,13 @@ const columns: Column[] = [
   { key: 'postalAddress', label: 'Postal address', value: (row) => text(row.postalAddress), amount: () => null },
   { key: 'locationAddress', label: 'Location address', value: (row) => text(row.locationAddress), amount: () => null },
   { key: 'sumInsured', label: 'Sum insured', money: true, value: (row) => moneyText(row.sumInsured), amount: (row) => amountOf(row.sumInsured) },
-  { key: 'premiumNet', label: 'Premium EX RCC/TC', money: true, value: (row) => moneyText(row.premiumNet), amount: (row) => amountOf(row.premiumNet) },
-  { key: 'premiumRcc', label: 'Premium RCC', money: true, value: (row) => moneyText(row.premiumRcc), amount: (row) => amountOf(row.premiumRcc) },
-  { key: 'premiumTc', label: 'Premium TC', money: true, value: (row) => moneyText(row.premiumTc), amount: (row) => amountOf(row.premiumTc) },
-  { key: 'premiumIncludingTax', label: 'Premium incl. tax', money: true, value: (row) => moneyText(row.premiumIncludingTax), amount: (row) => amountOf(row.premiumIncludingTax) },
-  { key: 'basicCommission', label: 'Provided commission EX RCC/TC', money: true, value: (row) => moneyText(row.basicCommission), amount: (row) => amountOf(row.basicCommission) },
-  { key: 'rccCommission', label: 'Provided commission RCC', money: true, value: (row) => moneyText(row.rccCommission), amount: (row) => amountOf(row.rccCommission) },
-  { key: 'tcCommission', label: 'Provided commission TC', money: true, value: (row) => moneyText(row.tcCommission), amount: (row) => amountOf(row.tcCommission) },
+  { key: 'premiumNet', label: 'Prem. EX RCC/TC', full: 'Premium EX RCC/TC', money: true, value: (row) => moneyText(row.premiumNet), amount: (row) => amountOf(row.premiumNet) },
+  { key: 'premiumRcc', label: 'Prem. RCC', full: 'Premium RCC', money: true, value: (row) => moneyText(row.premiumRcc), amount: (row) => amountOf(row.premiumRcc) },
+  { key: 'premiumTc', label: 'Prem. TC', full: 'Premium TC', money: true, value: (row) => moneyText(row.premiumTc), amount: (row) => amountOf(row.premiumTc) },
+  { key: 'premiumIncludingTax', label: 'Prem. incl. tax', full: 'Premium incl. tax', money: true, value: (row) => moneyText(row.premiumIncludingTax), amount: (row) => amountOf(row.premiumIncludingTax) },
+  { key: 'basicCommission', label: 'Prov. inc. EX RCC/TC', full: 'Provided incentive EX RCC/TC', money: true, value: (row) => moneyText(row.basicCommission), amount: (row) => amountOf(row.basicCommission) },
+  { key: 'rccCommission', label: 'Prov. inc. RCC', full: 'Provided incentive RCC', money: true, value: (row) => moneyText(row.rccCommission), amount: (row) => amountOf(row.rccCommission) },
+  { key: 'tcCommission', label: 'Prov. inc. TC', full: 'Provided incentive TC', money: true, value: (row) => moneyText(row.tcCommission), amount: (row) => amountOf(row.tcCommission) },
   { key: 'insuranceCompany', label: 'Insurance company', value: (row) => text(row.insuranceCompany), amount: () => null },
   { key: 'branch', label: 'Branch', value: (row) => text(row.branch), amount: () => null },
   { key: 'salesPerson', label: 'Sales person', value: (row) => text(row.salesPerson), amount: () => null },
@@ -128,10 +133,10 @@ const columns: Column[] = [
   { key: 'unSalesPerson', label: 'UN sales code', value: (row) => text(row.unSalesPerson), amount: () => null },
   { key: 'telephone', label: 'Contact no', value: (row) => text(row.telephone), amount: () => null },
   { key: 'commissionReference', label: 'NIC or BR no', value: (row) => text(row.commissionReference), amount: () => null },
-  { key: 'receivedExCommission', label: 'Received commission EX RCC/TC', money: true, value: (row) => moneyText(row.receivedExCommission), amount: (row) => amountOf(row.receivedExCommission) },
-  { key: 'receivedRccCommission', label: 'Received commission RCC', money: true, value: (row) => moneyText(row.receivedRccCommission), amount: (row) => amountOf(row.receivedRccCommission) },
-  { key: 'receivedTcCommission', label: 'Received commission TC', money: true, value: (row) => moneyText(row.receivedTcCommission), amount: (row) => amountOf(row.receivedTcCommission) },
-  { key: 'commissionReceivedDate', label: 'Received date', value: (row) => day(row.commissionReceivedDate), amount: () => null },
+  { key: 'receivedExCommission', label: 'Rec. inc. EX RCC/TC', full: 'Received incentive EX RCC/TC', money: true, value: (row) => moneyText(row.receivedExCommission), amount: (row) => amountOf(row.receivedExCommission) },
+  { key: 'receivedRccCommission', label: 'Rec. inc. RCC', full: 'Received incentive RCC', money: true, value: (row) => moneyText(row.receivedRccCommission), amount: (row) => amountOf(row.receivedRccCommission) },
+  { key: 'receivedTcCommission', label: 'Rec. inc. TC', full: 'Received incentive TC', money: true, value: (row) => moneyText(row.receivedTcCommission), amount: (row) => amountOf(row.receivedTcCommission) },
+  { key: 'commissionReceivedDate', label: 'Rec. date', full: 'Received date', value: (row) => day(row.commissionReceivedDate), amount: () => null },
 ];
 
 const quarterlyKeys = ['entryDate', 'debitNoteNo', 'insuranceCompany', 'customerName', 'policyNumber', 'vehicleNumber', 'sumInsured', 'premiumNet', 'premiumRcc', 'premiumTc', 'basicCommission', 'rccCommission', 'tcCommission'];
@@ -191,14 +196,14 @@ function compareRows(left: ReportRow, right: ReportRow, companyId: string) {
   return (left.policyNumber || '').localeCompare(right.policyNumber || '');
 }
 
-function quarterBounds(year: number, quarter: number) {
-  const startMonth = (quarter - 1) * 3 + 1;
-  const endMonth = startMonth + 2;
-  const endDay = new Date(year, endMonth, 0).getDate();
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function monthBounds(year: number, month: number) {
+  const endDay = new Date(year, month, 0).getDate();
   const pad = (value: number) => String(value).padStart(2, '0');
   return {
-    from: `${year}-${pad(startMonth)}-01`,
-    to: `${year}-${pad(endMonth)}-${pad(endDay)}`,
+    from: `${year}-${pad(month)}-01`,
+    to: `${year}-${pad(month)}-${pad(endDay)}`,
   };
 }
 
@@ -224,6 +229,8 @@ function downloadCsv(name: string, groups: { title: string; columns: Column[]; r
 }
 
 export function PolicyReportsSection() {
+  const { admin } = useAuth();
+  const incentiveAccess = canManageIncentives(admin?.email);
   const today = new Date();
   const [report, setReport] = useState<ReportId>('motor');
   const [companyId, setCompanyId] = useState('');
@@ -231,7 +238,7 @@ export function PolicyReportsSection() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [year, setYear] = useState(today.getFullYear());
-  const [quarter, setQuarter] = useState(Math.floor(today.getMonth() / 3) + 1);
+  const [month, setMonth] = useState(today.getMonth() + 1);
   const [productType, setProductType] = useState<SectionId | ''>('');
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [error, setError] = useState('');
@@ -239,9 +246,10 @@ export function PolicyReportsSection() {
   const [pdfError, setPdfError] = useState('');
   const [savingPdf, setSavingPdf] = useState(false);
 
-  const range = report === 'quarterly' ? quarterBounds(year, quarter) : { from, to };
+  const range = report === 'quarterly' ? monthBounds(year, month) : { from, to };
 
   useEffect(() => {
+    if (report === 'incentive') return;
     const timer = window.setTimeout(() => {
       setLoading(true);
       api.get('/policy-registers/report', { params: { from: range.from, to: range.to } })
@@ -253,7 +261,7 @@ export function PolicyReportsSection() {
         .finally(() => setLoading(false));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [range.from, range.to]);
+  }, [range.from, range.to, report]);
 
   const filtered = useMemo(() => rows.filter((row) => matchesCompany(row, companyId) && matchesBranch(row, companyId, branch)).sort((left, right) => compareRows(left, right, companyId)), [rows, companyId, branch]);
 
@@ -285,7 +293,7 @@ export function PolicyReportsSection() {
     setSavingPdf(true);
     const product = sections.find((item) => item.id === productType)?.label || 'All types';
     const topic = report === 'quarterly'
-      ? `Quarterly returns Q${quarter} ${year}`
+      ? `Quarterly returns ${monthNames[month - 1]} ${year}`
       : reports.find((item) => item.id === report)?.label || 'Policy report';
     const company = companies.find((item) => item.id === companyId)?.label || 'All companies';
     const period = range.from || range.to ? `${range.from || 'Start'} to ${range.to || 'end'}` : 'All debit dates';
@@ -295,7 +303,7 @@ export function PolicyReportsSection() {
         topic,
         subtitle,
         groups: groups.map((group) => ({
-          title: report === 'quarterly' ? `${group.title} · Q${quarter} ${year}` : group.title,
+          title: report === 'quarterly' ? `${group.title} · ${monthNames[month - 1]} ${year}` : group.title,
           columns: group.columns.map((column) => column.label),
           rows: group.rows.length === 0 ? [] : [
             ...group.rows.map((row) => group.columns.map((column) => column.value(row))),
@@ -327,24 +335,26 @@ export function PolicyReportsSection() {
           <h2 className="text-2xl font-bold">Reports</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">Rows follow the company order, then debit date. Motor is the Motor product code. Every other product code is non-motor. Ceylinco can also be limited to one branch, shown by its short code.</p>
         </div>
-        <div className="flex gap-2">
-          <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold" onClick={exportCsv}>Download CSV</button>
-          <button type="button" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={savingPdf} onClick={() => void downloadPdf()}>{savingPdf ? 'Preparing PDF…' : 'Download PDF'}</button>
-        </div>
+        {report === 'incentive' ? null : (
+          <div className="flex gap-2">
+            <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold" onClick={exportCsv}>Download CSV</button>
+            <button type="button" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={savingPdf} onClick={() => void downloadPdf()}>{savingPdf ? 'Preparing PDF…' : 'Download PDF'}</button>
+          </div>
+        )}
       </div>
       <div className="mt-4 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4 print:hidden">
         <label className="text-sm font-medium text-navy-900">Report
           <select className="field mt-1.5" value={report} onChange={(event) => setReport(event.target.value as ReportId)}>
-            {reports.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {reports.filter((item) => item.id !== 'incentive' || incentiveAccess).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        <label className="text-sm font-medium text-navy-900">Insurance company
+        {report === 'incentive' ? null : <label className="text-sm font-medium text-navy-900">Insurance company
           <select className="field mt-1.5" value={companyId} onChange={(event) => { setCompanyId(event.target.value); if (event.target.value !== 'ceylinco') setBranch(''); }}>
             <option value="">All companies</option>
             {companies.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
-        </label>
-        {companyId === 'ceylinco' ? (
+        </label>}
+        {report !== 'incentive' && companyId === 'ceylinco' ? (
           <label className="text-sm font-medium text-navy-900">Ceylinco branch
             <select className="field mt-1.5" value={branch} onChange={(event) => setBranch(event.target.value)}>
               <option value="">All branches</option>
@@ -352,17 +362,14 @@ export function PolicyReportsSection() {
             </select>
           </label>
         ) : null}
-        {report === 'quarterly' ? (
+        {report === 'incentive' ? null : report === 'quarterly' ? (
           <>
             <label className="text-sm font-medium text-navy-900">Year
               <input className="field mt-1.5" type="number" min={2000} max={2100} value={year} onChange={(event) => setYear(Number(event.target.value) || today.getFullYear())} />
             </label>
-            <label className="text-sm font-medium text-navy-900">Quarter
-              <select className="field mt-1.5" value={quarter} onChange={(event) => setQuarter(Number(event.target.value))}>
-                <option value={1}>Q1 · Jan–Mar</option>
-                <option value={2}>Q2 · Apr–Jun</option>
-                <option value={3}>Q3 · Jul–Sep</option>
-                <option value={4}>Q4 · Oct–Dec</option>
+            <label className="text-sm font-medium text-navy-900">Month
+              <select className="field mt-1.5" value={month} onChange={(event) => setMonth(Number(event.target.value))} aria-label="Filter quarterly returns by month">
+                {monthNames.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
               </select>
             </label>
             <label className="text-sm font-medium text-navy-900">Product code
@@ -383,18 +390,19 @@ export function PolicyReportsSection() {
           </>
         )}
       </div>
-      {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
-      {pdfError ? <p role="alert" className="mt-4 text-sm text-red-700">{pdfError}</p> : null}
-      {loading ? <p className="mt-4 text-sm text-slate-600">Loading report…</p> : null}
-      {groups.map((group) => (
+      {report === 'incentive' && incentiveAccess ? <UnSalesIncentiveReport /> : null}
+      {report === 'incentive' ? null : error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
+      {report === 'incentive' ? null : pdfError ? <p role="alert" className="mt-4 text-sm text-red-700">{pdfError}</p> : null}
+      {report === 'incentive' ? null : loading ? <p className="mt-4 text-sm text-slate-600">Loading report…</p> : null}
+      {report === 'incentive' ? null : groups.map((group) => (
         <div key={group.title} className="mt-6">
-          <h3 className="text-lg font-bold">{group.title}{report === 'quarterly' ? ` · Q${quarter} ${year}` : ''}</h3>
+          <h3 className="text-lg font-bold">{group.title}{report === 'quarterly' ? ` · ${monthNames[month - 1]} ${year}` : ''}</h3>
           <p className="mt-1 text-sm text-slate-600">{group.rows.length} {group.rows.length === 1 ? 'policy' : 'policies'}</p>
           <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-navy-900 text-white">
                 <tr>
-                  {group.columns.map((column) => <th key={column.key} className="whitespace-nowrap px-3 py-2 font-semibold">{column.label}</th>)}
+                  {group.columns.map((column) => <th key={column.key} title={column.full} className={`whitespace-nowrap px-3 py-2 font-semibold${column.full ? ' cursor-help' : ''}`}>{column.label}</th>)}
                 </tr>
               </thead>
               <tbody>

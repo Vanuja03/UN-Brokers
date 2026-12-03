@@ -129,6 +129,7 @@ const blank: FormState = {
 };
 
 const productOptions = ['Motor', 'Fire', 'Miscellaneous', 'Marine', 'Health'];
+const unSalesOptions = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'];
 const insurerOptions = [...new Set(insurerPartners.map((item) => quotationInsurerName(item.name)))];
 const ceylincoBranches = ['MH', 'BP', 'MM', 'BM', 'MO', 'HO', 'WD', 'PD'];
 
@@ -401,7 +402,7 @@ export function PolicyRegisterSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold">Policy register</h2>
-          <p className="mt-1 max-w-3xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Product code is Motor, Fire, Miscellaneous, Marine, or Health. Provided commission is the premium times the rate, starting at 13% for EX RCC/TC and 5% for RCC and TC. Change a rate when this policy uses a different one.</p>
+          <p className="mt-1 max-w-3xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Product code is Motor, Fire, Miscellaneous, Marine, or Health. Provided incentive is the premium times the rate, starting at 13% for EX RCC/TC and 5% for RCC and TC. Change a rate when this policy uses a different one.</p>
         </div>
         <button type="button" className="rounded-full bg-navy-900 px-4 py-2 text-sm font-semibold text-white" onClick={startAdd}>Register new policy</button>
       </div>
@@ -441,19 +442,19 @@ export function PolicyRegisterSection() {
           <Field name="sumInsured" label="Sum insured" value={form.sumInsured} error={fieldErrors.sumInsured} inputMode="decimal" onChange={(value) => update('sumInsured', value)} required />
           <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-4">
             <legend className="px-1 text-sm font-semibold text-navy-900">Premium</legend>
-            <Field name="premiumNet" label="EX RCC/TC" value={form.premiumNet} error={fieldErrors.premiumNet} inputMode="decimal" onChange={(value) => update('premiumNet', value)} required />
-            <Field name="premiumRcc" label="RCC" value={form.premiumRcc} error={fieldErrors.premiumRcc} inputMode="decimal" onChange={(value) => update('premiumRcc', value)} />
-            <Field name="premiumTc" label="TC" value={form.premiumTc} error={fieldErrors.premiumTc} inputMode="decimal" onChange={(value) => update('premiumTc', value)} />
-            <Field name="premiumIncludingTax" label="Premium incl. tax" value={form.premiumIncludingTax} error={fieldErrors.premiumIncludingTax} inputMode="decimal" onChange={(value) => update('premiumIncludingTax', value)} required />
+            <Field name="premiumNet" label="EX RCC/TC" title="Premium EX RCC/TC" value={form.premiumNet} error={fieldErrors.premiumNet} inputMode="decimal" onChange={(value) => update('premiumNet', value)} required />
+            <Field name="premiumRcc" label="RCC" title="Premium RCC" value={form.premiumRcc} error={fieldErrors.premiumRcc} inputMode="decimal" onChange={(value) => update('premiumRcc', value)} />
+            <Field name="premiumTc" label="TC" title="Premium TC" value={form.premiumTc} error={fieldErrors.premiumTc} inputMode="decimal" onChange={(value) => update('premiumTc', value)} />
+            <Field name="premiumIncludingTax" label="Incl. tax" title="Premium incl. tax" value={form.premiumIncludingTax} error={fieldErrors.premiumIncludingTax} inputMode="decimal" onChange={(value) => update('premiumIncludingTax', value)} required />
           </fieldset>
           <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-3">
-            <legend className="px-1 text-sm font-semibold text-navy-900">Provided commission</legend>
-            <Field name="netCommissionRate" label="EX RCC/TC rate %" value={form.netCommissionRate} error={fieldErrors.netCommissionRate} inputMode="decimal" onChange={(value) => update('netCommissionRate', value)} required />
-            <Field name="rccCommissionRate" label="RCC rate %" value={form.rccCommissionRate} error={fieldErrors.rccCommissionRate} inputMode="decimal" onChange={(value) => update('rccCommissionRate', value)} required />
-            <Field name="tcCommissionRate" label="TC rate %" value={form.tcCommissionRate} error={fieldErrors.tcCommissionRate} inputMode="decimal" onChange={(value) => update('tcCommissionRate', value)} required />
-            <Readout label="EX RCC/TC" value={commission(form.premiumNet, rateNumber(form.netCommissionRate) || 0)} />
-            <Readout label="RCC" value={commission(form.premiumRcc, rateNumber(form.rccCommissionRate) || 0)} />
-            <Readout label="TC" value={commission(form.premiumTc, rateNumber(form.tcCommissionRate) || 0)} />
+            <legend className="cursor-help px-1 text-sm font-semibold text-navy-900" title="Provided incentive">Prov. inc.</legend>
+            <Field name="netCommissionRate" label="EX RCC/TC %" title="Provided incentive EX RCC/TC rate" value={form.netCommissionRate} error={fieldErrors.netCommissionRate} inputMode="decimal" onChange={(value) => update('netCommissionRate', value)} required />
+            <Field name="rccCommissionRate" label="RCC %" title="Provided incentive RCC rate" value={form.rccCommissionRate} error={fieldErrors.rccCommissionRate} inputMode="decimal" onChange={(value) => update('rccCommissionRate', value)} required />
+            <Field name="tcCommissionRate" label="TC %" title="Provided incentive TC rate" value={form.tcCommissionRate} error={fieldErrors.tcCommissionRate} inputMode="decimal" onChange={(value) => update('tcCommissionRate', value)} required />
+            <Readout label="EX RCC/TC" title="Provided incentive EX RCC/TC" value={commission(form.premiumNet, rateNumber(form.netCommissionRate) || 0)} />
+            <Readout label="RCC" title="Provided incentive RCC" value={commission(form.premiumRcc, rateNumber(form.rccCommissionRate) || 0)} />
+            <Readout label="TC" title="Provided incentive TC" value={commission(form.premiumTc, rateNumber(form.tcCommissionRate) || 0)} />
           </fieldset>
           <label className="text-sm font-medium text-navy-900">Insurance company
             <select className="field mt-1.5" value={form.insuranceCompany} aria-invalid={fieldErrors.insuranceCompany ? true : undefined} onChange={(event) => changeInsurer(event.target.value)}>
@@ -474,15 +475,22 @@ export function PolicyRegisterSection() {
           ) : null}
           <Field name="salesPerson" label="Sales person (insurance company)" value={form.salesPerson} error={fieldErrors.salesPerson} onChange={(value) => update('salesPerson', value)} />
           <Field name="agentCode" label="Broker code" value={form.agentCode} error={fieldErrors.agentCode} onChange={(value) => update('agentCode', value)} />
-          <Field name="unSalesPerson" label="UN sales code" value={form.unSalesPerson} error={fieldErrors.unSalesPerson} onChange={(value) => update('unSalesPerson', value)} />
+          <label className="text-sm font-medium text-navy-900">UN sales code
+            <select className="field mt-1.5" value={form.unSalesPerson} aria-invalid={fieldErrors.unSalesPerson ? true : undefined} onChange={(event) => update('unSalesPerson', event.target.value)}>
+              <option value="">Select UN sales code</option>
+              {unSalesOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+              {form.unSalesPerson && !unSalesOptions.includes(form.unSalesPerson) ? <option value={form.unSalesPerson}>{form.unSalesPerson}</option> : null}
+            </select>
+            {fieldErrors.unSalesPerson ? <span className="mt-1 block text-sm text-red-700">{fieldErrors.unSalesPerson}</span> : null}
+          </label>
           <Field name="telephone" label="Contact no" value={form.telephone} error={fieldErrors.telephone} onChange={(value) => update('telephone', value)} />
           <Field name="commissionReference" label="NIC or BR no" value={form.commissionReference} error={fieldErrors.commissionReference} onChange={(value) => update('commissionReference', value)} />
           <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:col-span-2 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-4">
-            <legend className="px-1 text-sm font-semibold text-navy-900">Received commission</legend>
-            <Field name="receivedExCommission" label="EX RCC/TC" value={form.receivedExCommission} error={fieldErrors.receivedExCommission} inputMode="decimal" onChange={(value) => update('receivedExCommission', value)} />
-            <Field name="receivedRccCommission" label="RCC" value={form.receivedRccCommission} error={fieldErrors.receivedRccCommission} inputMode="decimal" onChange={(value) => update('receivedRccCommission', value)} />
-            <Field name="receivedTcCommission" label="TC" value={form.receivedTcCommission} error={fieldErrors.receivedTcCommission} inputMode="decimal" onChange={(value) => update('receivedTcCommission', value)} />
-            <Field name="commissionReceivedDate" label="Received date" type="date" value={form.commissionReceivedDate} error={fieldErrors.commissionReceivedDate} onChange={(value) => update('commissionReceivedDate', value)} />
+            <legend className="cursor-help px-1 text-sm font-semibold text-navy-900" title="Received incentive">Rec. inc.</legend>
+            <Field name="receivedExCommission" label="EX RCC/TC" title="Received incentive EX RCC/TC" value={form.receivedExCommission} error={fieldErrors.receivedExCommission} inputMode="decimal" onChange={(value) => update('receivedExCommission', value)} />
+            <Field name="receivedRccCommission" label="RCC" title="Received incentive RCC" value={form.receivedRccCommission} error={fieldErrors.receivedRccCommission} inputMode="decimal" onChange={(value) => update('receivedRccCommission', value)} />
+            <Field name="receivedTcCommission" label="TC" title="Received incentive TC" value={form.receivedTcCommission} error={fieldErrors.receivedTcCommission} inputMode="decimal" onChange={(value) => update('receivedTcCommission', value)} />
+            <Field name="commissionReceivedDate" label="Rec. date" title="Received date" type="date" value={form.commissionReceivedDate} error={fieldErrors.commissionReceivedDate} onChange={(value) => update('commissionReceivedDate', value)} />
           </fieldset>
           <div className="flex gap-3 sm:col-span-2 xl:col-span-3">
             <button type="submit" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={saving}>{saving ? 'Saving…' : editingId ? 'Save changes' : 'Save policy'}</button>
@@ -508,7 +516,7 @@ export function PolicyRegisterSection() {
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Location address</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Sum insured</th>
               <th colSpan={4} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Premium</th>
-              <th colSpan={3} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Provided commission</th>
+              <th colSpan={3} title="Provided incentive" className="cursor-help whitespace-nowrap px-3 py-2 text-center font-semibold">Prov. inc.</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Insurance company</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Branch</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Sales person</th>
@@ -516,12 +524,24 @@ export function PolicyRegisterSection() {
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">UN sales code</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Contact no</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">NIC or BR no</th>
-              <th colSpan={4} className="whitespace-nowrap px-3 py-2 text-center font-semibold">Received commission</th>
+              <th colSpan={4} title="Received incentive" className="cursor-help whitespace-nowrap px-3 py-2 text-center font-semibold">Rec. inc.</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Actions</th>
             </tr>
             <tr>
-              {['EX RCC/TC', 'RCC', 'TC', 'Incl. tax', 'EX RCC/TC', 'RCC', 'TC', 'EX RCC/TC', 'RCC', 'TC', 'Received date'].map((heading, index) => (
-                <th key={`${heading}-${index}`} className="whitespace-nowrap px-3 py-2 font-semibold">{heading}</th>
+              {[
+                { label: 'EX RCC/TC', title: 'Premium EX RCC/TC' },
+                { label: 'RCC', title: 'Premium RCC' },
+                { label: 'TC', title: 'Premium TC' },
+                { label: 'Incl. tax', title: 'Premium incl. tax' },
+                { label: 'EX RCC/TC', title: 'Provided incentive EX RCC/TC' },
+                { label: 'RCC', title: 'Provided incentive RCC' },
+                { label: 'TC', title: 'Provided incentive TC' },
+                { label: 'EX RCC/TC', title: 'Received incentive EX RCC/TC' },
+                { label: 'RCC', title: 'Received incentive RCC' },
+                { label: 'TC', title: 'Received incentive TC' },
+                { label: 'Rec. date', title: 'Received date' },
+              ].map((heading) => (
+                <th key={heading.title} title={heading.title} className="cursor-help whitespace-nowrap px-3 py-2 font-semibold">{heading.label}</th>
               ))}
             </tr>
           </thead>
@@ -573,18 +593,18 @@ export function PolicyRegisterSection() {
   );
 }
 
-function Field({ name, label, value, onChange, type = 'text', required = false, error, inputMode }: { name: string; label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; error?: string; inputMode?: 'decimal' }) {
+function Field({ name, label, title, value, onChange, type = 'text', required = false, error, inputMode }: { name: string; label: string; title?: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; error?: string; inputMode?: 'decimal' }) {
   return (
-    <label className="text-sm font-medium text-navy-900">{label}
+    <label className={`text-sm font-medium text-navy-900${title ? ' cursor-help' : ''}`} title={title}>{label}
       <input id={name} className="field mt-1.5" type={type} inputMode={inputMode} value={value} required={required} aria-invalid={error ? true : undefined} aria-describedby={error ? `${name}-error` : undefined} onChange={(event) => onChange(event.target.value)} />
       {error ? <span id={`${name}-error`} className="mt-1 block text-sm text-red-700">{error}</span> : null}
     </label>
   );
 }
 
-function Readout({ label, value }: { label: string; value: string }) {
+function Readout({ label, title, value }: { label: string; title?: string; value: string }) {
   return (
-    <div className="text-sm font-medium text-navy-900">{label}
+    <div className={`text-sm font-medium text-navy-900${title ? ' cursor-help' : ''}`} title={title}>{label}
       <p className="field mt-1.5 bg-slate-100 text-navy-900">{value}</p>
     </div>
   );
