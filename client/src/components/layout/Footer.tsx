@@ -51,7 +51,6 @@ export function Footer() {
             <li><SectionLink section="about">About Us</SectionLink></li>
             <li><SectionLink section="partners">Partners</SectionLink></li>
             <li><SectionLink section="testimonials">Testimonials</SectionLink></li>
-            <li><SectionLink section="team">Our Team</SectionLink></li>
             <li><SectionLink section="faq">FAQ</SectionLink></li>
             <li><Link to="/guides">Guides</Link></li>
             <li><SectionLink section="contact">Contact</SectionLink></li>

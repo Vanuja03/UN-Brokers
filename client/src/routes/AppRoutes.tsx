@@ -8,7 +8,6 @@ import { InsuranceIndexPage } from '../pages/InsuranceIndexPage';
 import { ServicePage } from '../pages/ServicePage';
 import { PartnersPage } from '../pages/PartnersPage';
 import { TestimonialsPage } from '../pages/TestimonialsPage';
-import { TeamPage } from '../pages/TeamPage';
 import { ContactPage } from '../pages/ContactPage';
 import { RequestQuotePage } from '../pages/RequestQuotePage';
 import { FaqPage } from '../pages/FaqPage';
@@ -46,7 +45,6 @@ export function AppRoutes() {
         ))}
         <Route path="partners" element={<PartnersPage />} />
         <Route path="testimonials" element={<TestimonialsPage />} />
-        <Route path="team" element={<TeamPage />} />
         <Route path="contact" element={<ContactPage />} />
         <Route path="request-quote" element={<RequestQuotePage />} />
         <Route path="faq" element={<FaqPage />} />

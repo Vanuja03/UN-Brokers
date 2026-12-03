@@ -19,7 +19,7 @@ import { fallbackFaqs, guides } from '../content/guides';
 import { api, whatsappHref } from '../services/api';
 import { useSettings } from '../context/SettingsContext';
 import { useQuoteSelection } from '../context/QuoteSelectionContext';
-import type { Faq, InsuranceType, TeamMember } from '../types';
+import type { Faq, InsuranceType } from '../types';
 import { isInsuranceType } from '../types';
 
 export function HomePage() {
@@ -46,7 +46,6 @@ export function HomePage() {
       <PartnersStrip />
       <TestimonialsStrip />
       <AboutPreview />
-      <TeamPreview />
       <Education />
       <section id="faq" className="section-anchor bg-navy-50 py-16">
         <Container>
@@ -231,32 +230,6 @@ function AboutPreview() {
     <section id="about" className="section-anchor bg-navy-50 py-16">
       <Container>
         <AboutStory title={settings.companyName} />
-      </Container>
-    </section>
-  );
-}
-
-function TeamPreview() {
-  const [items, setItems] = useState<TeamMember[]>([]);
-  useEffect(() => { api.get('/team').then((response) => setItems(response.data.data)).catch(() => setItems([])); }, []);
-  return (
-    <section id="team" className="section-anchor py-16">
-      <Container>
-        <SectionHeading eyebrow="People" title="Our team" text="Profiles are published by the business. Sample profiles are marked until they are replaced." />
-        {items.length === 0 ? <p className="mt-8 text-sm text-slate-600">Team profiles will appear here once they are added.</p> : (
-          <ul className="mt-8 grid gap-4 md:grid-cols-3">
-            {items.slice(0, 3).map((member) => (
-              <li key={member._id} className="rounded-2xl border border-slate-200 p-5">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-navy-900 font-bold text-gold">{member.name.slice(0, 1)}</div>
-                <h3 className="mt-4 font-bold">{member.name}</h3>
-                <p className="text-sm text-navy-700">{member.jobTitle}</p>
-                {member.isDemo ? <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Sample profile</p> : null}
-                <p className="mt-2 text-sm leading-6 text-slate-600">{member.biography}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link to="/team" className="mt-6 inline-flex text-sm font-semibold underline">Meet the team</Link>
       </Container>
     </section>
   );

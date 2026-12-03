@@ -3,7 +3,6 @@ export const pageSections = [
   { id: 'about', label: 'About Us' },
   { id: 'insurance', label: 'Insurance Services' },
   { id: 'partners', label: 'Partners' },
-  { id: 'team', label: 'Our Team' },
   { id: 'contact', label: 'Contact Us' },
 ] as const;
 
