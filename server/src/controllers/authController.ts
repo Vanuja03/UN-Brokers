@@ -8,7 +8,7 @@ import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendData } from '../utils/apiResponse.js';
 import { loginSchema } from '../validators/auth.js';
-import { cookieBase, setCsrfCookie } from '../middleware/csrf.js';
+import { cookieBase, renewCsrfCookie, setCsrfCookie } from '../middleware/csrf.js';
 import { recordAudit } from '../services/audit.js';
 
 function expiryToMs(value: string, fallback: number) {
@@ -25,7 +25,7 @@ function setAuthCookies(res: Response, accessToken: string, refreshToken: string
   res.cookie('ub_access', accessToken, { ...base, maxAge: expiryToMs(env.jwtAccessExpires, 15 * 60 * 1000) });
   res.cookie('ub_refresh', refreshToken, {
     ...base,
-    maxAge: expiryToMs(env.jwtRefreshExpires, 7 * 24 * 60 * 60 * 1000),
+    maxAge: expiryToMs(env.jwtRefreshExpires, 30 * 24 * 60 * 60 * 1000),
     path: '/api/auth',
   });
 }
@@ -55,6 +55,8 @@ export const login = asyncHandler(async (req, res) => {
 
   const jti = randomUUID();
   admin.refreshTokenId = jti;
+  admin.previousRefreshTokenId = '';
+  admin.refreshRotatedAt = null;
   admin.lastLoginAt = new Date();
   await admin.save();
 
@@ -89,18 +91,18 @@ export const refresh = asyncHandler(async (req, res) => {
     throw new AppError(401, 'Sign in to continue.');
   }
   if (payload.type !== 'refresh' || !payload.sub || !payload.jti) throw new AppError(401, 'Sign in to continue.');
-  const admin = await Admin.findById(payload.sub).select('+refreshTokenId');
+  const admin = await Admin.findById(payload.sub).select('+refreshTokenId +previousRefreshTokenId +refreshRotatedAt');
   if (!admin || !admin.active || admin.tokenVersion !== payload.tv) throw new AppError(401, 'Sign in to continue.');
-  if (admin.refreshTokenId !== payload.jti) {
-    admin.tokenVersion += 1;
-    admin.refreshTokenId = '';
+  const rotatedAt = admin.refreshRotatedAt ? new Date(admin.refreshRotatedAt).getTime() : 0;
+  const recentReuse = admin.previousRefreshTokenId === payload.jti && Date.now() - rotatedAt < 2 * 60 * 1000;
+  if (admin.refreshTokenId !== payload.jti && !recentReuse) throw new AppError(401, 'Sign in to continue.');
+  if (admin.refreshTokenId === payload.jti) {
+    admin.previousRefreshTokenId = payload.jti;
+    admin.refreshRotatedAt = new Date();
+    admin.refreshTokenId = randomUUID();
     await admin.save();
-    clearAuthCookies(res);
-    throw new AppError(401, 'Sign in to continue.');
   }
-  const jti = randomUUID();
-  admin.refreshTokenId = jti;
-  await admin.save();
+  const jti = admin.refreshTokenId;
   const accessToken = jwt.sign({ sub: admin.id, role: admin.role, tv: admin.tokenVersion, type: 'access' }, env.jwtAccessSecret, {
     expiresIn: env.jwtAccessExpires as jwt.SignOptions['expiresIn'],
   });
@@ -108,11 +110,11 @@ export const refresh = asyncHandler(async (req, res) => {
     expiresIn: env.jwtRefreshExpires as jwt.SignOptions['expiresIn'],
   });
   setAuthCookies(res, accessToken, refreshToken);
-  if (!req.cookies?.ub_csrf) setCsrfCookie(res);
+  renewCsrfCookie(req, res);
   sendData(res, { id: admin.id, name: admin.name, email: admin.email, role: admin.role }, 'Session refreshed.');
 });
 
 export const me = asyncHandler(async (req, res) => {
-  if (!req.cookies?.ub_csrf) setCsrfCookie(res);
+  renewCsrfCookie(req, res);
   sendData(res, req.admin);
 });

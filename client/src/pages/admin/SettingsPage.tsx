@@ -1,9 +1,9 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, getErrorMessage } from '../../services/api';
 import { canManageIncentives } from '../../content/incentiveAccess';
 import { useAuth } from '../../context/AuthContext';
 
-const salesCodes = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'] as const;
+const defaultSalesCodes = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'];
 const products = ['Motor', 'Fire', 'Miscellaneous', 'Marine', 'Health'] as const;
 const rateKeys = ['exRcc', 'rcc', 'tc'] as const;
 
@@ -17,21 +17,35 @@ const rateTitles: Record<RateKey, string> = {
   tc: 'Incentive TC rate',
 };
 
-function blankRates(): RateRow[] {
-  return salesCodes.flatMap((salesCode) => products.map((product) => ({ salesCode, product, exRcc: '0', rcc: '0', tc: '0' })));
+function rowsFor(people: string[], saved?: SavedRate[]) {
+  return people.flatMap((salesCode) => products.map((product) => {
+    const found = saved?.find((item) => item.salesCode === salesCode && item.product === product);
+    return {
+      salesCode,
+      product,
+      exRcc: String(found?.exRcc ?? 0),
+      rcc: String(found?.rcc ?? 0),
+      tc: String(found?.tc ?? 0),
+    };
+  }));
 }
 
-function applySaved(saved?: SavedRate[]) {
-  return blankRates().map((row) => {
-    const found = saved?.find((item) => item.salesCode === row.salesCode && item.product === row.product);
-    if (!found) return row;
-    return {
-      ...row,
-      exRcc: String(found.exRcc ?? 0),
-      rcc: String(found.rcc ?? 0),
-      tc: String(found.tc ?? 0),
-    };
-  });
+function peopleFrom(savedPeople?: string[], saved?: SavedRate[]) {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const add = (value?: string) => {
+    const name = (value || '').trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) return;
+    seen.add(key);
+    names.push(name);
+  };
+  const stored = (savedPeople || []).map((name) => name.trim()).filter(Boolean);
+  for (const name of stored.length > 0 ? stored : defaultSalesCodes) add(name);
+  if (stored.length === 0) {
+    for (const rate of saved || []) add(rate.salesCode);
+  }
+  return names;
 }
 
 function parseRate(value: string) {
@@ -44,16 +58,23 @@ function parseRate(value: string) {
 export function SettingsPage() {
   const { admin } = useAuth();
   const allowed = canManageIncentives(admin?.email);
-  const [rates, setRates] = useState<RateRow[]>(blankRates);
+  const [people, setPeople] = useState<string[]>(defaultSalesCodes);
+  const [newName, setNewName] = useState('');
+  const [rates, setRates] = useState<RateRow[]>(() => rowsFor(defaultSalesCodes));
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
   const [logs, setLogs] = useState<{ _id: string; action: string; createdAt: string }[]>([]);
+  const saveRequest = useRef(0);
 
   useEffect(() => {
     if (admin?.role !== 'admin') return;
     api.get('/settings').then((response) => {
-      if (allowed) setRates(applySaved(response.data.data?.unSalesIncentiveRates));
+      if (allowed) {
+        const nextPeople = peopleFrom(response.data.data?.unSalesPersons, response.data.data?.unSalesIncentiveRates);
+        setPeople(nextPeople);
+        setRates(rowsFor(nextPeople, response.data.data?.unSalesIncentiveRates));
+      }
       setReady(true);
     }).catch(() => {
       setMessage('Settings could not be loaded.');
@@ -69,9 +90,8 @@ export function SettingsPage() {
     setRates((current) => current.map((row) => (row.salesCode === salesCode && row.product === product ? { ...row, [key]: value } : row)));
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    const payload = rates.map((row) => {
+  async function persist(nextPeople: string[], nextRates: RateRow[], notice: string) {
+    const payload = nextRates.map((row) => {
       const exRcc = parseRate(row.exRcc);
       const rcc = parseRate(row.rcc);
       const tc = parseRate(row.tc);
@@ -81,16 +101,44 @@ export function SettingsPage() {
       setMessage('Enter each rate as a percentage from 0 to 100, with up to two decimal places.');
       return;
     }
+    const requestId = ++saveRequest.current;
     setSaving(true);
     setMessage('');
     try {
-      await api.put('/settings/policy-register', { rates: payload });
-      setMessage('Policy register settings saved.');
+      const response = await api.put('/settings/policy-register', { salesPersons: nextPeople, rates: payload });
+      if (requestId !== saveRequest.current) return;
+      const savedPeople = response.data.data?.salesPersons;
+      if (Array.isArray(savedPeople) && savedPeople.length > 0) setPeople(savedPeople.filter((name: unknown): name is string => typeof name === 'string'));
+      setMessage(notice);
     } catch (error) {
+      if (requestId !== saveRequest.current) return;
       setMessage(getErrorMessage(error, 'Could not save settings.'));
     } finally {
-      setSaving(false);
+      if (requestId === saveRequest.current) setSaving(false);
     }
+  }
+
+  function addPerson() {
+    const name = newName.trim();
+    if (!name) {
+      setMessage('Enter a UN sales code.');
+      return;
+    }
+    if (people.some((item) => item.toLowerCase() === name.toLowerCase())) {
+      setMessage('That UN sales code is already listed.');
+      return;
+    }
+    const nextPeople = [...people, name];
+    const nextRates = [...rates, ...products.map((product) => ({ salesCode: name, product, exRcc: '0', rcc: '0', tc: '0' }))];
+    setPeople(nextPeople);
+    setRates(nextRates);
+    setNewName('');
+    void persist(nextPeople, nextRates, `${name} is saved and now appears in the policy register and incentive report.`);
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    void persist(people, rates, 'Policy register settings saved.');
   }
 
   return (
@@ -100,9 +148,15 @@ export function SettingsPage() {
       {allowed ? (
         <form onSubmit={(event) => void save(event)} className="rounded-2xl bg-white p-5">
           <h2 className="text-xl font-bold">Policy register settings</h2>
-          <p className="mt-1 max-w-3xl text-sm text-slate-600">Set the incentive percentage for each UN sales code and product code. A policy incentive is its premium EX RCC/TC, RCC, and TC multiplied by the matching percentages.</p>
+          <p className="mt-1 max-w-3xl text-sm text-slate-600">Set the incentive percentage for each UN sales code and product code. Adding a sales person saves that name into the policy register and incentive report dropdowns. A policy incentive is its premium EX RCC/TC, RCC, and TC multiplied by the matching percentages.</p>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm font-medium text-navy-900">New UN sales code
+              <input className="field mt-1.5" value={newName} aria-label="New UN sales code" onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addPerson(); } }} />
+            </label>
+            <button type="button" className="rounded-full border border-navy-900 px-4 py-2 text-sm font-semibold text-navy-900 disabled:opacity-60" disabled={saving} onClick={addPerson}>Add sales person</button>
+          </div>
           <div className="mt-4 grid gap-4">
-            {salesCodes.map((salesCode) => (
+            {people.map((salesCode) => (
               <section key={salesCode} className="rounded-2xl border-2 border-gold bg-amber-50/40 p-4">
                 <h3 className="text-lg font-bold text-navy-900">{salesCode}</h3>
                 <div className="mt-3 overflow-x-auto">

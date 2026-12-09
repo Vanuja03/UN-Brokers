@@ -129,3 +129,7 @@ export const policyRegisterSchema = z.object({
 }));
 
 export type PolicyRegisterBody = z.infer<typeof policyRegisterSchema>;
+
+export const policyCheckSchema = z.object({
+  checked: z.boolean(),
+});

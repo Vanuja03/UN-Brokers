@@ -3,6 +3,8 @@ import type { CookieOptions, NextFunction, Request, Response } from 'express';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 
+const sessionMaxAgeMs = 30 * 24 * 60 * 60 * 1000;
+
 export function cookieBase(): CookieOptions {
   return {
     secure: env.cookieSecure,
@@ -11,14 +13,18 @@ export function cookieBase(): CookieOptions {
   };
 }
 
-export function setCsrfCookie(res: Response) {
-  const token = randomBytes(32).toString('hex');
+export function setCsrfCookie(res: Response, token = randomBytes(32).toString('hex')) {
   res.cookie('ub_csrf', token, {
     ...cookieBase(),
     httpOnly: false,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: sessionMaxAgeMs,
   });
   return token;
+}
+
+export function renewCsrfCookie(req: Request, res: Response) {
+  const existing = typeof req.cookies?.ub_csrf === 'string' ? req.cookies.ub_csrf : '';
+  return existing ? setCsrfCookie(res, existing) : setCsrfCookie(res);
 }
 
 export function requireCsrf(req: Request, _res: Response, next: NextFunction) {

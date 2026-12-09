@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/api';
 import { canManageIncentives } from '../../content/incentiveAccess';
 import { useAuth } from '../../context/AuthContext';
@@ -184,6 +184,39 @@ function matchesBranch(row: ReportRow, companyId: string, branch: string) {
   return (row.branch || '').toUpperCase() === branch;
 }
 
+function companyBuckets(rows: ReportRow[]) {
+  const buckets = new Map<string, { label: string; rows: ReportRow[] }>();
+  for (const row of rows) {
+    const known = companies.find((company) => company.match.test(row.insuranceCompany || ''));
+    const key = known?.id || (row.insuranceCompany || '').trim().toLowerCase() || 'other';
+    const label = known?.label || (row.insuranceCompany || '').trim() || 'Other';
+    const bucket = buckets.get(key) || { label, rows: [] };
+    bucket.rows.push(row);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()].sort((left, right) => companyRank(left.rows[0]?.insuranceCompany) - companyRank(right.rows[0]?.insuranceCompany) || left.label.localeCompare(right.label));
+}
+
+function totalValues(reportColumns: Column[], reportRows: ReportRow[], label: string) {
+  return reportColumns.map((column, index) => {
+    if (!column.money) return index === 0 ? label : '';
+    const total = reportRows.reduce((sum, row) => sum + (column.amount(row) || 0), 0);
+    return moneyText(total);
+  });
+}
+
+function quarterlySheet(reportColumns: Column[], reportRows: ReportRow[]) {
+  const buckets = companyBuckets(reportRows);
+  const lines: string[][] = [];
+  for (const bucket of buckets) {
+    lines.push(reportColumns.map((_, index) => (index === 0 ? bucket.label : '')));
+    for (const row of bucket.rows) lines.push(reportColumns.map((column) => column.value(row)));
+    lines.push(totalValues(reportColumns, bucket.rows, `${bucket.label} total`));
+  }
+  if (buckets.length > 1) lines.push(totalValues(reportColumns, reportRows, 'Total'));
+  return lines;
+}
+
 function compareRows(left: ReportRow, right: ReportRow, companyId: string) {
   const company = companyRank(left.insuranceCompany) - companyRank(right.insuranceCompany);
   if (!companyId && company) return company;
@@ -211,6 +244,16 @@ function csvCell(value: string) {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
+function downloadLines(name: string, lines: string[]) {
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function downloadCsv(name: string, groups: { title: string; columns: Column[]; rows: ReportRow[] }[]) {
   const lines: string[] = [];
   for (const group of groups) {
@@ -219,13 +262,7 @@ function downloadCsv(name: string, groups: { title: string; columns: Column[]; r
     for (const row of group.rows) lines.push(group.columns.map((column) => csvCell(column.value(row))).join(','));
     lines.push('');
   }
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadLines(name, lines);
 }
 
 export function PolicyReportsSection() {
@@ -285,7 +322,19 @@ export function PolicyReportsSection() {
   function exportCsv() {
     const company = companies.find((item) => item.id === companyId)?.label || 'all-companies';
     const period = range.from || range.to ? `${range.from || 'start'}-to-${range.to || 'end'}` : 'all-dates';
-    downloadCsv(`policy-report-${report}-${company}${branch ? `-${branch}` : ''}-${period}.csv`, groups);
+    const name = `policy-report-${report}-${company}${branch ? `-${branch}` : ''}-${period}.csv`;
+    if (report === 'quarterly' && !companyId) {
+      const lines: string[] = [];
+      for (const group of groups) {
+        lines.push(csvCell(group.title));
+        lines.push(group.columns.map((column) => csvCell(column.label)).join(','));
+        for (const line of quarterlySheet(group.columns, group.rows)) lines.push(line.map((cell) => csvCell(cell)).join(','));
+        lines.push('');
+      }
+      downloadLines(name, lines);
+      return;
+    }
+    downloadCsv(name, groups);
   }
 
   async function downloadPdf() {
@@ -305,14 +354,12 @@ export function PolicyReportsSection() {
         groups: groups.map((group) => ({
           title: report === 'quarterly' ? `${group.title} · ${monthNames[month - 1]} ${year}` : group.title,
           columns: group.columns.map((column) => column.label),
-          rows: group.rows.length === 0 ? [] : [
-            ...group.rows.map((row) => group.columns.map((column) => column.value(row))),
-            group.columns.map((column, index) => {
-              if (!column.money) return index === 0 ? 'Total' : '';
-              const total = group.rows.reduce((sum, row) => sum + (column.amount(row) || 0), 0);
-              return moneyText(total);
-            }),
-          ],
+          rows: report === 'quarterly' && !companyId
+            ? quarterlySheet(group.columns, group.rows)
+            : group.rows.length === 0 ? [] : [
+              ...group.rows.map((row) => group.columns.map((column) => column.value(row))),
+              totalValues(group.columns, group.rows, 'Total'),
+            ],
         })),
       }, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
@@ -408,20 +455,43 @@ export function PolicyReportsSection() {
               <tbody>
                 {group.rows.length === 0 ? (
                   <tr><td className="px-3 py-4 text-slate-600" colSpan={group.columns.length}>No policies match these filters.</td></tr>
-                ) : group.rows.map((row) => (
-                  <tr key={`${row.source || 'register'}-${row._id}`} className="border-t border-slate-200 align-top">
-                    {group.columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{column.value(row)}</td>)}
-                  </tr>
-                ))}
-                {group.rows.length > 0 ? (
-                  <tr className="border-t border-slate-300 bg-slate-50 font-semibold">
-                    {group.columns.map((column, index) => {
-                      if (!column.money) return <td key={column.key} className="px-3 py-2">{index === 0 ? 'Total' : ''}</td>;
-                      const total = group.rows.reduce((sum, row) => sum + (column.amount(row) || 0), 0);
-                      return <td key={column.key} className="whitespace-nowrap px-3 py-2">{moneyText(total)}</td>;
-                    })}
-                  </tr>
-                ) : null}
+                ) : report === 'quarterly' && !companyId ? companyBuckets(group.rows).map((bucket, bucketIndex, buckets) => (
+                  <Fragment key={bucket.label}>
+                    <tr className="border-t border-slate-200 bg-navy-950 text-white">
+                      <td className="px-3 py-2 font-semibold" colSpan={group.columns.length}>{bucket.label}</td>
+                    </tr>
+                    {bucket.rows.map((row) => (
+                      <tr key={`${row.source || 'register'}-${row._id}`} className="border-t border-slate-200 align-top">
+                        {group.columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{column.value(row)}</td>)}
+                      </tr>
+                    ))}
+                    <tr className="border-t border-gold bg-amber-50 font-semibold">
+                      {totalValues(group.columns, bucket.rows, `${bucket.label} total`).map((cell, index) => (
+                        <td key={group.columns[index].key} className="whitespace-nowrap px-3 py-2">{cell}</td>
+                      ))}
+                    </tr>
+                    {bucketIndex === buckets.length - 1 && buckets.length > 1 ? (
+                      <tr className="border-t border-slate-300 bg-slate-50 font-semibold">
+                        {totalValues(group.columns, group.rows, 'Total').map((cell, index) => (
+                          <td key={group.columns[index].key} className="whitespace-nowrap px-3 py-2">{cell}</td>
+                        ))}
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                )) : (
+                  <>
+                    {group.rows.map((row) => (
+                      <tr key={`${row.source || 'register'}-${row._id}`} className="border-t border-slate-200 align-top">
+                        {group.columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{column.value(row)}</td>)}
+                      </tr>
+                    ))}
+                    <tr className="border-t border-slate-300 bg-slate-50 font-semibold">
+                      {totalValues(group.columns, group.rows, 'Total').map((cell, index) => (
+                        <td key={group.columns[index].key} className="whitespace-nowrap px-3 py-2">{cell}</td>
+                      ))}
+                    </tr>
+                  </>
+                )}
               </tbody>
             </table>
           </div>

@@ -7,6 +7,7 @@ import { ensureSettings } from '../services/settings.js';
 import { sendData } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { debitNoteTaken } from '../services/debitNoteNo.js';
 import { escapeRegex } from '../utils/sanitize.js';
 
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -202,16 +203,45 @@ export const listNonMotorPolicyRegisters = asyncHandler(async (req, res) => {
 });
 
 export const createNonMotorPolicyRegister = asyncHandler(async (req, res) => {
+  if (await debitNoteTaken(req.body.debitNoteNo || '')) {
+    throw new AppError(409, 'This debit note no already exists.', [{ field: 'debitNoteNo', message: 'Already exists.' }]);
+  }
   const row = await NonMotorPolicyRegister.create(req.body);
   await recordAudit(req, 'non_motor_policy_register_create', 'non-motor-policy-register', row.id);
   sendData(res, row, 'Policy registered.', 201);
 });
 
 export const updateNonMotorPolicyRegister = asyncHandler(async (req, res) => {
-  const row = await NonMotorPolicyRegister.findByIdAndUpdate(requireId(req.params.id), req.body, { new: true, runValidators: true });
+  const id = requireId(req.params.id);
+  if (await debitNoteTaken(req.body.debitNoteNo || '', { id, source: 'non-motor' })) {
+    throw new AppError(409, 'This debit note no already exists.', [{ field: 'debitNoteNo', message: 'Already exists.' }]);
+  }
+  const row = await NonMotorPolicyRegister.findByIdAndUpdate(id, {
+    ...req.body,
+    supervisorChecked: false,
+    supervisorCheckedAt: null,
+    supervisorCheckedBy: '',
+  }, { new: true, runValidators: true });
   if (!row) throw new AppError(404, 'Registered policy not found.');
   await recordAudit(req, 'non_motor_policy_register_update', 'non-motor-policy-register', row.id);
   sendData(res, row, 'Registered policy updated.');
+});
+
+export const markNonMotorPolicyRegisterChecked = asyncHandler(async (req, res) => {
+  const id = requireId(req.params.id);
+  const checked = Boolean(req.body.checked);
+  const row = await NonMotorPolicyRegister.findByIdAndUpdate(id, {
+    supervisorChecked: checked,
+    supervisorCheckedAt: checked ? new Date() : null,
+    supervisorCheckedBy: checked ? (req.admin?.name || '') : '',
+  }, { new: true, runValidators: true });
+  if (!row) throw new AppError(404, 'Registered policy not found.');
+  await recordAudit(req, checked ? 'non_motor_policy_register_checked' : 'non_motor_policy_register_unchecked', 'non-motor-policy-register', row.id);
+  sendData(res, {
+    supervisorChecked: row.supervisorChecked,
+    supervisorCheckedAt: row.supervisorCheckedAt,
+    supervisorCheckedBy: row.supervisorCheckedBy,
+  }, checked ? 'Policy marked as checked.' : 'Policy check removed.');
 });
 
 export const deleteNonMotorPolicyRegister = asyncHandler(async (req, res) => {

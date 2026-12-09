@@ -270,7 +270,6 @@ export function PolicyRenewalsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Policies</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Reports on this page filter that register by insurer, product, and debit date.</p>
         </div>
       </div>
       <div role="tablist" aria-label="Policy views" className="mt-5 flex flex-wrap gap-2">

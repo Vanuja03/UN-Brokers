@@ -1,12 +1,52 @@
 import { useEffect, useState } from 'react';
+import { fetchUnSalesCodes } from '../../content/unSalesCodes';
 import { api } from '../../services/api';
 
 type Money = { ex: number; rcc: number; tc: number; total: number };
 type MonthRow = Money & { month: number; label: string };
 type Person = { salesCode: string; months: MonthRow[]; total: Money };
 type Report = { year: number; people: Person[]; total: { months: MonthRow[] } & Money };
+type IncentivePolicy = {
+  _id: string;
+  entryDate: string;
+  debitNoteNo: string;
+  policyNumber: string;
+  product: string;
+  customerName: string;
+  vehicleNumber: string;
+  sumInsured: number;
+  premiumNet: number;
+  premiumRcc: number;
+  premiumTc: number;
+  insuranceCompany: string;
+  branch: string;
+  unSalesPerson: string;
+  incentiveEx: number;
+  incentiveRcc: number;
+  incentiveTc: number;
+  incentiveTotal: number;
+};
+type OpenMonth = { salesCode: string; month: number };
 
-const salesCodes = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'];
+const policyColumns: { label: string; value: (row: IncentivePolicy) => string }[] = [
+  { label: 'Debit date', value: (row) => policyDay(row.entryDate) },
+  { label: 'Debit note no', value: (row) => row.debitNoteNo },
+  { label: 'Policy no', value: (row) => row.policyNumber },
+  { label: 'Product', value: (row) => row.product },
+  { label: 'Insured', value: (row) => row.customerName },
+  { label: 'Vehicle no', value: (row) => row.vehicleNumber },
+  { label: 'Sum insured', value: (row) => moneyText(row.sumInsured) },
+  { label: 'Prem. EX RCC/TC', value: (row) => moneyText(row.premiumNet) },
+  { label: 'Prem. RCC', value: (row) => moneyText(row.premiumRcc) },
+  { label: 'Prem. TC', value: (row) => moneyText(row.premiumTc) },
+  { label: 'Inc. EX RCC/TC', value: (row) => moneyText(row.incentiveEx) },
+  { label: 'Inc. RCC', value: (row) => moneyText(row.incentiveRcc) },
+  { label: 'Inc. TC', value: (row) => moneyText(row.incentiveTc) },
+  { label: 'Total', value: (row) => moneyText(row.incentiveTotal) },
+  { label: 'Insurer', value: (row) => row.insuranceCompany },
+  { label: 'Branch', value: (row) => row.branch },
+];
+
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const columns: { key: keyof Money; label: string; full: string }[] = [
@@ -18,6 +58,15 @@ const columns: { key: keyof Money; label: string; full: string }[] = [
 
 function moneyText(value: number) {
   return new Intl.NumberFormat('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value || 0);
+}
+
+function policyDay(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getUTCFullYear()}`;
 }
 
 function cells(row: Money) {
@@ -37,6 +86,7 @@ function sumMoney(rows: Money[]): Money {
 
 export function UnSalesIncentiveReport() {
   const [year, setYear] = useState(new Date().getFullYear());
+  const [salesCodes, setSalesCodes] = useState<string[]>([]);
   const [salesCode, setSalesCode] = useState('');
   const [month, setMonth] = useState('');
   const [report, setReport] = useState<Report | null>(null);
@@ -44,21 +94,69 @@ export function UnSalesIncentiveReport() {
   const [loading, setLoading] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const [savingPdf, setSavingPdf] = useState(false);
+  const [open, setOpen] = useState<OpenMonth | null>(null);
+  const [policies, setPolicies] = useState<IncentivePolicy[]>([]);
+  const [policiesError, setPoliciesError] = useState('');
+  const [policiesLoading, setPoliciesLoading] = useState(false);
+  const [policiesPdf, setPoliciesPdf] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setLoading(true);
+    let active = true;
+    const load = (background: boolean) => {
+      if (!background) setLoading(true);
       api.get('/policy-registers/incentive-report', { params: { year } })
         .then((response) => {
+          if (!active) return;
           setReport(response.data.data);
           setError('');
         })
-        .catch(() => setError('The incentive report could not be loaded.'))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => window.clearTimeout(timer);
+        .catch(() => {
+          if (active && !background) setError('The incentive report could not be loaded.');
+        })
+        .finally(() => {
+          if (active && !background) setLoading(false);
+        });
+      fetchUnSalesCodes()
+        .then((names) => {
+          if (active && names.length > 0) setSalesCodes(names);
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setTimeout(() => load(false), 250);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [year]);
 
+  useEffect(() => {
+    setOpen(null);
+  }, [year, salesCode, month]);
+
+  useEffect(() => {
+    if (!open) {
+      setPolicies([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPoliciesLoading(true);
+      api.get('/policy-registers/incentive-policies', { params: { year, month: open.month, sales: open.salesCode } })
+        .then((response) => {
+          setPolicies(response.data.data.policies);
+          setPoliciesError('');
+        })
+        .catch(() => setPoliciesError('The policies for this month could not be loaded.'))
+        .finally(() => setPoliciesLoading(false));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [open, year]);
+
+  const filterNames = report ? report.people.map((person) => person.salesCode) : salesCodes;
   const sections = report ? report.people.filter((person) => !salesCode || person.salesCode === salesCode).map((person) => {
     const rows = person.months.filter((row) => !month || row.month === Number(month));
     return { title: person.salesCode, rows, total: sumMoney(rows) };
@@ -126,6 +224,39 @@ export function UnSalesIncentiveReport() {
     }
   }
 
+  async function downloadPolicies() {
+    if (!open || !report) return;
+    setPoliciesError('');
+    setPoliciesPdf(true);
+    const who = open.salesCode || 'All UN sales codes';
+    const when = `${monthNames[open.month - 1]} ${report.year}`;
+    try {
+      const response = await api.post('/policy-registers/report/pdf', {
+        topic: `${who} policies ${when}`,
+        subtitle: 'Policy registers for this UN sales code and debit month',
+        groups: [{
+          title: `${who} · ${when}`,
+          columns: policyColumns.map((column) => column.label),
+          rows: policies.map((row) => policyColumns.map((column) => column.value(row))),
+        }],
+      }, { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${who}-${when}`.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setPoliciesError('The PDF could not be downloaded.');
+    } finally {
+      setPoliciesPdf(false);
+    }
+  }
+
+  function toggleMonth(sales: string, monthNumber: number) {
+    setOpen((current) => (current?.salesCode === sales && current.month === monthNumber ? null : { salesCode: sales, month: monthNumber }));
+  }
+
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -136,7 +267,7 @@ export function UnSalesIncentiveReport() {
           <label className="text-sm font-medium text-navy-900">UN sales code
             <select className="field mt-1.5" value={salesCode} onChange={(event) => setSalesCode(event.target.value)} aria-label="Filter by UN sales code">
               <option value="">All sales persons</option>
-              {salesCodes.map((name) => <option key={name} value={name}>{name}</option>)}
+              {filterNames.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
           <label className="text-sm font-medium text-navy-900">Month
@@ -151,7 +282,7 @@ export function UnSalesIncentiveReport() {
           <button type="button" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={!report || savingPdf} onClick={() => void downloadPdf()}>{savingPdf ? 'Preparing PDF…' : 'Download PDF'}</button>
         </div>
       </div>
-      <p className="mt-3 max-w-3xl text-sm text-slate-600">Each month uses the debit date. The incentive is the policy premium EX RCC/TC, RCC, and TC multiplied by that UN sales code’s percentage for the product code.</p>
+      <p className="mt-3 max-w-3xl text-sm text-slate-600">Each month uses the debit date. Select a month to see that UN sales person’s policy registers, and download them as a PDF. The incentive is the premium EX RCC/TC, RCC, and TC multiplied by that person’s percentage for the product code.</p>
       {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
       {pdfError ? <p role="alert" className="mt-4 text-sm text-red-700">{pdfError}</p> : null}
       {loading ? <p className="mt-4 text-sm text-slate-600">Loading report…</p> : null}
@@ -167,12 +298,18 @@ export function UnSalesIncentiveReport() {
                 </tr>
               </thead>
               <tbody>
-                {section.rows.map((row) => (
-                  <tr key={row.month} className="border-t border-slate-200">
-                    <td className="px-3 py-2">{row.label}</td>
-                    {columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{moneyText(row[column.key])}</td>)}
-                  </tr>
-                ))}
+                {section.rows.map((row) => {
+                  const personCode = section.title === 'Total' ? '' : section.title;
+                  const selected = open?.salesCode === personCode && open.month === row.month;
+                  return (
+                    <tr key={row.month} className={`border-t border-slate-200 ${selected ? 'bg-amber-50' : ''}`}>
+                      <td className="px-3 py-2">
+                        <button type="button" className="font-semibold text-navy-900 underline" aria-expanded={selected} onClick={() => toggleMonth(personCode, row.month)}>{row.label}</button>
+                      </td>
+                      {columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{moneyText(row[column.key])}</td>)}
+                    </tr>
+                  );
+                })}
                 <tr className="border-t border-slate-300 bg-slate-50 font-semibold">
                   <td className="px-3 py-2">Total</td>
                   {columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2">{moneyText(section.total[column.key])}</td>)}
@@ -180,6 +317,33 @@ export function UnSalesIncentiveReport() {
               </tbody>
             </table>
           </div>
+          {open && (section.title === 'Total' ? open.salesCode === '' : open.salesCode === section.title) ? (
+            <div className="mt-4 rounded-2xl border-2 border-gold bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h4 className="text-base font-bold">{open.salesCode || 'All UN sales codes'} · {monthNames[open.month - 1]} {report?.year}</h4>
+                <button type="button" className="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-navy-950 disabled:opacity-60" disabled={policiesPdf || policies.length === 0} onClick={() => void downloadPolicies()}>{policiesPdf ? 'Preparing PDF…' : 'Download PDF'}</button>
+              </div>
+              {policiesError ? <p role="alert" className="mt-3 text-sm text-red-700">{policiesError}</p> : null}
+              {policiesLoading ? <p className="mt-3 text-sm text-slate-600">Loading policies…</p> : null}
+              {!policiesLoading && policies.length === 0 ? <p className="mt-3 text-sm text-slate-600">No policies for this sales person in this month.</p> : null}
+              {policies.length > 0 ? (
+                <div className="mt-3 overflow-x-auto">
+                  <table className="min-w-[72rem] w-full text-left text-sm">
+                    <thead className="bg-navy-900 text-white">
+                      <tr>{policyColumns.map((column) => <th key={column.label} className="whitespace-nowrap px-3 py-2 font-semibold">{column.label}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {policies.map((row) => (
+                        <tr key={row._id} className="border-t border-slate-200 align-top">
+                          {policyColumns.map((column) => <td key={column.label} className="whitespace-nowrap px-3 py-2">{column.value(row)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ))}
     </div>

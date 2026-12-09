@@ -67,12 +67,16 @@ import {
   updateDebitAdvice,
 } from '../controllers/debitAdviceController.js';
 import {
+  checkDebitNoteNo,
   createPolicyRegister,
   deletePolicyRegister,
   downloadPolicyRegisterReport,
   listPolicyRegisterReport,
   listPolicyRegisters,
+  listUnSalesCodes,
+  listUnSalesIncentivePolicies,
   listUnSalesIncentiveReport,
+  markPolicyRegisterChecked,
   updatePolicyRegister,
 } from '../controllers/policyRegisterController.js';
 import {
@@ -91,6 +95,7 @@ import {
   downloadNonMotorPolicyRenewals,
   listNonMotorPolicyRegisters,
   listNonMotorPolicyRenewals,
+  markNonMotorPolicyRegisterChecked,
   updateNonMotorPolicyRegister,
   updateNonMotorPolicyRenewal,
 } from '../controllers/nonMotorPolicyController.js';
@@ -105,7 +110,7 @@ import { motorQuotationSlipSchema } from '../validators/motorQuotationSlip.js';
 import { debitAdviceSchema } from '../validators/debitAdvice.js';
 import { nonMotorQuotationSlipSchema } from '../validators/nonMotorQuotationSlip.js';
 import { nonMotorPolicyRegisterSchema } from '../validators/nonMotorPolicyRegister.js';
-import { policyRegisterSchema } from '../validators/policyRegister.js';
+import { policyCheckSchema, policyRegisterSchema } from '../validators/policyRegister.js';
 import { policyReportPdfSchema } from '../validators/policyReport.js';
 import { policyRegisterSettingsSchema } from '../validators/policyRegisterSettings.js';
 import { policyRenewalUpdateSchema } from '../validators/policyRenewal.js';
@@ -139,14 +144,19 @@ router.delete('/quotes/:id', ...staff, archiveQuote);
 
 router.get('/policy-registers/report', requireAuth, listPolicyRegisterReport);
 router.get('/policy-registers/incentive-report', requireAuth, requireIncentiveAccess, listUnSalesIncentiveReport);
+router.get('/policy-registers/incentive-policies', requireAuth, requireIncentiveAccess, listUnSalesIncentivePolicies);
 router.post('/policy-registers/report/pdf', ...staff, validateBody(policyReportPdfSchema), downloadPolicyRegisterReport);
+router.get('/policy-registers/un-sales-codes', requireAuth, listUnSalesCodes);
+router.get('/policy-registers/debit-note', requireAuth, checkDebitNoteNo);
 router.get('/policy-registers', requireAuth, listPolicyRegisters);
 router.post('/policy-registers', ...staff, validateBody(policyRegisterSchema), createPolicyRegister);
+router.patch('/policy-registers/:id/check', ...staff, validateBody(policyCheckSchema), markPolicyRegisterChecked);
 router.patch('/policy-registers/:id', ...staff, validateBody(policyRegisterSchema), updatePolicyRegister);
 router.delete('/policy-registers/:id', ...staff, deletePolicyRegister);
 
 router.get('/non-motor-policy-registers', requireAuth, listNonMotorPolicyRegisters);
 router.post('/non-motor-policy-registers', ...staff, validateBody(nonMotorPolicyRegisterSchema), createNonMotorPolicyRegister);
+router.patch('/non-motor-policy-registers/:id/check', ...staff, validateBody(policyCheckSchema), markNonMotorPolicyRegisterChecked);
 router.patch('/non-motor-policy-registers/:id', ...staff, validateBody(nonMotorPolicyRegisterSchema), updateNonMotorPolicyRegister);
 router.delete('/non-motor-policy-registers/:id', ...staff, deleteNonMotorPolicyRegister);
 

@@ -10,7 +10,7 @@ export const policyReportPdfSchema = z.object({
     title: heading,
     columns: z.array(heading).min(1).max(40),
     rows: z.array(z.array(cell).max(40)).max(2000),
-  })).min(1).max(8),
+  })).min(1).max(40),
 });
 
 export type PolicyReportPdfBody = z.infer<typeof policyReportPdfSchema>;

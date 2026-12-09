@@ -19,7 +19,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   }
 
   if (err instanceof AppError) {
-    return res.status(err.status).json({ success: false, message: err.message });
+    return res.status(err.status).json({ success: false, message: err.message, ...(err.errors ? { errors: err.errors } : {}) });
   }
 
   if (err instanceof SyntaxError && 'body' in (err as SyntaxError & { body?: unknown })) {

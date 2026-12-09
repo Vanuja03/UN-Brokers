@@ -22,7 +22,7 @@ export const adminSettings = asyncHandler(async (req, res) => {
     sendData(res, data);
     return;
   }
-  sendData(res, Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'unSalesIncentiveRates')));
+  sendData(res, Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'unSalesIncentiveRates' && key !== 'unSalesPersons')));
 });
 
 export const updateSettings = asyncHandler(async (req, res) => {
@@ -36,10 +36,11 @@ export const updateSettings = asyncHandler(async (req, res) => {
 export const updatePolicyRegisterSettings = asyncHandler(async (req, res) => {
   const parsed = policyRegisterSettingsSchema.parse(req.body);
   const settings = await ensureSettings();
+  settings.set('unSalesPersons', parsed.salesPersons);
   settings.set('unSalesIncentiveRates', parsed.rates);
   await settings.save();
   await recordAudit(req, 'policy_register_settings_update', 'settings', settings.id);
-  sendData(res, { rates: settings.unSalesIncentiveRates }, 'Policy register settings saved.');
+  sendData(res, { salesPersons: settings.unSalesPersons, rates: settings.unSalesIncentiveRates }, 'Policy register settings saved.');
 });
 
 export const listStaff = asyncHandler(async (_req, res) => {

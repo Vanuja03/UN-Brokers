@@ -10,6 +10,17 @@ function readCookie(name: string) {
   return match ? decodeURIComponent(match[1]) : '';
 }
 
+let refreshRequest: Promise<void> | null = null;
+
+function refreshSession() {
+  if (!refreshRequest) {
+    refreshRequest = api.post('/auth/refresh').then(() => undefined).finally(() => {
+      refreshRequest = null;
+    });
+  }
+  return refreshRequest;
+}
+
 api.interceptors.request.use((config) => {
   const method = config.method?.toLowerCase() ?? 'get';
   if (!['get', 'head', 'options'].includes(method)) {
@@ -35,7 +46,7 @@ api.interceptors.response.use(
     ) {
       original._retry = true;
       try {
-        await api.post('/auth/refresh');
+        await refreshSession();
         return api(original);
       } catch {
         return Promise.reject(error);

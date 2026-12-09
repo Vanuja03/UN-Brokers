@@ -51,6 +51,7 @@ const settingsSchema = new Schema(
       default: [],
     },
     unSalesIncentiveRates: { type: [unSalesRateSchema], default: [] },
+    unSalesPersons: { type: [String], default: [] },
   },
   { timestamps: true },
 );

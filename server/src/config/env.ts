@@ -12,7 +12,7 @@ const envSchema = z
     JWT_ACCESS_SECRET: z.string().min(32),
     JWT_REFRESH_SECRET: z.string().min(32),
     JWT_ACCESS_EXPIRES: z.string().min(2).default('15m'),
-    JWT_REFRESH_EXPIRES: z.string().min(2).default('7d'),
+    JWT_REFRESH_EXPIRES: z.string().min(2).default('30d'),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
     COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     SMTP_HOST: z.string().optional().default(''),

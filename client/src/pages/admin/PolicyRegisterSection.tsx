@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { insurerPartners } from '../../content/insurerPartners';
 import { quotationInsurerName } from '../../content/motorQuotation';
+import { defaultUnSalesCodes, fetchUnSalesCodes } from '../../content/unSalesCodes';
 import { api, getErrorMessage, getFieldErrors } from '../../services/api';
 
 type PolicyStatus = 'ren' | 'new' | 'refund' | 'additional';
@@ -52,6 +53,9 @@ type RegisteredPolicy = {
   commissionReceived?: boolean;
   commissionReference?: string;
   commissionReceivedDate?: string | null;
+  supervisorChecked?: boolean;
+  supervisorCheckedAt?: string | null;
+  supervisorCheckedBy?: string;
 };
 
 type FormState = {
@@ -129,7 +133,7 @@ const blank: FormState = {
 };
 
 const productOptions = ['Motor', 'Fire', 'Miscellaneous', 'Marine', 'Health'];
-const unSalesOptions = ['Savinu', 'Sampath', 'Susantha', 'Nirmala'];
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const insurerOptions = [...new Set(insurerPartners.map((item) => quotationInsurerName(item.name)))];
 const ceylincoBranches = ['MH', 'BP', 'MM', 'BM', 'MO', 'HO', 'WD', 'PD'];
 
@@ -255,6 +259,9 @@ function shownMoney(value: number | null | undefined) {
 export function PolicyRegisterSection() {
   const [rows, setRows] = useState<RegisteredPolicy[]>([]);
   const [search, setSearch] = useState('');
+  const [checked, setChecked] = useState('');
+  const [month, setMonth] = useState('');
+  const [year, setYear] = useState('');
   const [form, setForm] = useState<FormState>(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingSource, setEditingSource] = useState<'register' | 'non-motor'>('register');
@@ -262,17 +269,66 @@ export function PolicyRegisterSection() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [saving, setSaving] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [unSalesOptions, setUnSalesOptions] = useState<string[]>(defaultUnSalesCodes);
+  const [debitNoteStatus, setDebitNoteStatus] = useState<'' | 'checking' | 'available' | 'taken'>('');
+  const debitNoteQuery = useRef('');
 
-  function load(nextSearch = search) {
-    return api.get('/policy-registers', { params: { search: nextSearch } }).then((response) => setRows(response.data.data));
+  function load() {
+    return api.get('/policy-registers', { params: { search, month, year, checked } }).then((response) => setRows(response.data.data));
   }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      load().catch(() => setError('Registered policies could not be loaded.'));
+      api.get('/policy-registers', { params: { search, month, year, checked } })
+        .then((response) => setRows(response.data.data))
+        .catch(() => setError('Registered policies could not be loaded.'));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, month, year, checked]);
+
+  useEffect(() => {
+    let active = true;
+    const loadCodes = () => {
+      fetchUnSalesCodes()
+        .then((names) => {
+          if (active && names.length > 0) setUnSalesOptions(names);
+        })
+        .catch(() => undefined);
+    };
+    loadCodes();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadCodes();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', loadCodes);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', loadCodes);
+    };
+  }, [showForm]);
+
+  useEffect(() => {
+    const number = form.debitNoteNo.trim();
+    if (!showForm || !number) {
+      setDebitNoteStatus('');
+      return;
+    }
+    debitNoteQuery.current = number;
+    setDebitNoteStatus('checking');
+    const timer = window.setTimeout(() => {
+      api.get('/policy-registers/debit-note', { params: { number, excludeId: editingId || '', source: editingSource } })
+        .then((response) => {
+          if (debitNoteQuery.current.toLowerCase() !== number.toLowerCase()) return;
+          setDebitNoteStatus(response.data.data.available ? 'available' : 'taken');
+        })
+        .catch(() => {
+          if (debitNoteQuery.current.toLowerCase() === number.toLowerCase()) setDebitNoteStatus('');
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [form.debitNoteNo, showForm, editingId, editingSource]);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -354,6 +410,7 @@ export function PolicyRegisterSection() {
   async function save(event: FormEvent) {
     event.preventDefault();
     const found = validate(form);
+    if (form.debitNoteNo.trim() && debitNoteStatus === 'taken') found.debitNoteNo = 'Already exists.';
     if (Object.keys(found).length > 0) {
       setFieldErrors(found);
       setError('Please check the highlighted information and try again.');
@@ -382,6 +439,26 @@ export function PolicyRegisterSection() {
     }
   }
 
+  async function toggleCheck(row: RegisteredPolicy) {
+    const next = !row.supervisorChecked;
+    setCheckingId(row._id);
+    setError('');
+    try {
+      const path = row.source === 'non-motor' ? `/non-motor-policy-registers/${row._id}/check` : `/policy-registers/${row._id}/check`;
+      const response = await api.patch(path, { checked: next });
+      const saved = response.data.data as Pick<RegisteredPolicy, 'supervisorChecked' | 'supervisorCheckedAt' | 'supervisorCheckedBy'>;
+      const hide = (checked === 'checked' && !saved.supervisorChecked) || (checked === 'unchecked' && saved.supervisorChecked);
+      setRows((current) => current.flatMap((item) => {
+        if (item._id !== row._id || (item.source || 'register') !== (row.source || 'register')) return [item];
+        return hide ? [] : [{ ...item, ...saved }];
+      }));
+    } catch (checkError) {
+      setError(getErrorMessage(checkError, 'The policy check could not be saved.'));
+    } finally {
+      setCheckingId(null);
+    }
+  }
+
   async function remove(row: RegisteredPolicy) {
     if (!window.confirm(`Delete registered policy ${row.policyNumber}?`)) return;
     setError('');
@@ -400,13 +477,28 @@ export function PolicyRegisterSection() {
   return (
     <section className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold">Policy register</h2>
-          <p className="mt-1 max-w-3xl text-sm text-slate-600">Motor and non-motor policies are entered in one register. Product code is Motor, Fire, Miscellaneous, Marine, or Health. Provided incentive is the premium times the rate, starting at 13% for EX RCC/TC and 5% for RCC and TC. Change a rate when this policy uses a different one.</p>
-        </div>
+        <h2 className="text-2xl font-bold">Policy register</h2>
         <button type="button" className="rounded-full bg-navy-900 px-4 py-2 text-sm font-semibold text-white" onClick={startAdd}>Register new policy</button>
       </div>
-      <input className="field mt-4" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policy no, vehicle no, product, name, or debit note" aria-label="Search registered policies" />
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <input className="field" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search policy no, vehicle no, product, name, or debit note" aria-label="Search registered policies" />
+        <label className="text-sm font-medium text-navy-900">Checked
+          <select className="field mt-1.5" value={checked} onChange={(event) => setChecked(event.target.value)} aria-label="Filter by checked status">
+            <option value="">All</option>
+            <option value="checked">Checked</option>
+            <option value="unchecked">Not checked</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium text-navy-900">Month
+          <select className="field mt-1.5" value={month} onChange={(event) => setMonth(event.target.value)} aria-label="Filter by debit month">
+            <option value="">All months</option>
+            {monthNames.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-navy-900">Year
+          <input className="field mt-1.5" type="number" min={2000} max={2100} value={year} placeholder="All years" aria-label="Filter by debit year" onChange={(event) => setYear(event.target.value)} />
+        </label>
+      </div>
       {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
 
       {showForm ? (
@@ -415,7 +507,7 @@ export function PolicyRegisterSection() {
           <Field name="entryDate" label="Debit date" type="date" value={form.entryDate} error={fieldErrors.entryDate} onChange={(value) => update('entryDate', value)} required />
           <Field name="riskDate" label="Risk date" type="date" value={form.riskDate} error={fieldErrors.riskDate} onChange={(value) => update('riskDate', value)} required />
           <Field name="renewalDate" label="Renewal date" type="date" value={form.renewalDate} error={fieldErrors.renewalDate} onChange={(value) => update('renewalDate', value)} />
-          <Field name="debitNoteNo" label="Debit note no" value={form.debitNoteNo} error={fieldErrors.debitNoteNo} onChange={(value) => update('debitNoteNo', value)} />
+          <Field name="debitNoteNo" label="Debit note no" value={form.debitNoteNo} error={fieldErrors.debitNoteNo} status={debitNoteStatus === 'available' ? 'Available' : debitNoteStatus === 'taken' ? 'Already exists' : debitNoteStatus === 'checking' ? 'Checking…' : ''} statusTone={debitNoteStatus === 'available' ? 'ok' : debitNoteStatus === 'taken' ? 'bad' : 'muted'} onChange={(value) => update('debitNoteNo', value)} />
           <Field name="policyNumber" label="Policy no" value={form.policyNumber} error={fieldErrors.policyNumber} onChange={(value) => update('policyNumber', value)} required />
           <Field name="vehicleNumber" label="Vehicle no" value={form.vehicleNumber} error={fieldErrors.vehicleNumber} onChange={(value) => update('vehicleNumber', value)} />
           <label className="text-sm font-medium text-navy-900">Product code
@@ -547,7 +639,7 @@ export function PolicyRegisterSection() {
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td className="px-3 py-4 text-slate-600" colSpan={31}>{search ? 'No registered policies match this search.' : 'No registered policies yet.'}</td></tr>
+              <tr><td className="px-3 py-4 text-slate-600" colSpan={31}>{search || checked || month || year ? 'No registered policies match this filter.' : 'No registered policies yet.'}</td></tr>
             ) : rows.map((row) => (
               <tr key={`${row.source || 'register'}-${row._id}`} className="border-t border-slate-200 align-top">
                 <td className="whitespace-nowrap px-3 py-2">{day(row.entryDate)}</td>
@@ -559,8 +651,8 @@ export function PolicyRegisterSection() {
                 <td className="px-3 py-2">{row.product}</td>
                 <td className="whitespace-nowrap px-3 py-2">{statusText(row.special)}</td>
                 <td className="px-3 py-2">{row.customerName}</td>
-                <td className="max-w-48 px-3 py-2">{row.postalAddress}</td>
-                <td className="max-w-48 px-3 py-2">{row.locationAddress}</td>
+                <td className="max-w-48 px-3 py-2"><AddressText value={row.postalAddress} /></td>
+                <td className="max-w-48 px-3 py-2"><AddressText value={row.locationAddress} /></td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.sumInsured)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.premiumNet)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{money(row.premiumRcc)}</td>
@@ -581,6 +673,18 @@ export function PolicyRegisterSection() {
                 <td className="whitespace-nowrap px-3 py-2">{shownMoney(row.receivedTcCommission)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{day(row.commissionReceivedDate || '')}</td>
                 <td className="whitespace-nowrap px-3 py-2">
+                  <button
+                    type="button"
+                    className={`mr-3 inline-flex items-center gap-1.5 font-semibold disabled:opacity-60 ${row.supervisorChecked ? 'text-green-700' : 'text-navy-900'}`}
+                    aria-pressed={Boolean(row.supervisorChecked)}
+                    aria-label={row.supervisorChecked ? `Checked ${row.policyNumber}` : `Mark ${row.policyNumber} as checked`}
+                    title={row.supervisorChecked ? `Checked${row.supervisorCheckedBy ? ` by ${row.supervisorCheckedBy}` : ''}${row.supervisorCheckedAt ? ` on ${day(row.supervisorCheckedAt)}` : ''}` : 'Mark this policy as checked by a supervisor'}
+                    disabled={checkingId === row._id}
+                    onClick={() => void toggleCheck(row)}
+                  >
+                    <span className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[10px] leading-none ${row.supervisorChecked ? 'border-green-700 bg-green-700 text-white' : 'border-current'}`} aria-hidden="true">{row.supervisorChecked ? '✓' : ''}</span>
+                    {row.supervisorChecked ? 'Checked' : 'Check'}
+                  </button>
                   <button type="button" className="font-semibold text-navy-900 underline" onClick={() => openRow(row)}>Edit</button>
                   <button type="button" className="ml-3 font-semibold text-red-700 underline" onClick={() => void remove(row)}>Delete</button>
                 </td>
@@ -593,10 +697,46 @@ export function PolicyRegisterSection() {
   );
 }
 
-function Field({ name, label, title, value, onChange, type = 'text', required = false, error, inputMode }: { name: string; label: string; title?: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; error?: string; inputMode?: 'decimal' }) {
+function AddressText({ value }: { value?: string }) {
+  const text = value || '';
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [text]);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => {
+      if (open) return;
+      setOverflows(node.scrollHeight > node.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, open]);
+
+  if (!text) return null;
+  return (
+    <div>
+      <p ref={ref} className={`w-48 whitespace-pre-wrap break-words ${open ? '' : 'line-clamp-3'}`}>{text}</p>
+      {overflows ? (
+        <button type="button" className="mt-1 font-semibold text-navy-900 underline" onClick={() => setOpen((current) => !current)}>{open ? 'See less' : 'See more'}</button>
+      ) : null}
+    </div>
+  );
+}
+
+function Field({ name, label, title, value, onChange, type = 'text', required = false, error, inputMode, status, statusTone = 'muted' }: { name: string; label: string; title?: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; error?: string; inputMode?: 'decimal'; status?: string; statusTone?: 'ok' | 'bad' | 'muted' }) {
+  const statusClass = statusTone === 'ok' ? 'text-green-700' : statusTone === 'bad' ? 'text-red-700' : 'text-slate-500';
   return (
     <label className={`text-sm font-medium text-navy-900${title ? ' cursor-help' : ''}`} title={title}>{label}
-      <input id={name} className="field mt-1.5" type={type} inputMode={inputMode} value={value} required={required} aria-invalid={error ? true : undefined} aria-describedby={error ? `${name}-error` : undefined} onChange={(event) => onChange(event.target.value)} />
+      <input id={name} className="field mt-1.5" type={type} inputMode={inputMode} value={value} required={required} aria-invalid={error || statusTone === 'bad' ? true : undefined} aria-describedby={error || status ? `${name}-error` : undefined} onChange={(event) => onChange(event.target.value)} />
+      {status && !error ? <span id={`${name}-error`} className={`mt-1 block text-sm ${statusClass}`}>{status}</span> : null}
       {error ? <span id={`${name}-error`} className="mt-1 block text-sm text-red-700">{error}</span> : null}
     </label>
   );

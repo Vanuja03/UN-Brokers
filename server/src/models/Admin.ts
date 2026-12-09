@@ -9,6 +9,8 @@ const adminSchema = new Schema(
     active: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
     refreshTokenId: { type: String, default: '', select: false },
+    previousRefreshTokenId: { type: String, default: '', select: false },
+    refreshRotatedAt: { type: Date, default: null, select: false },
     lastLoginAt: { type: Date },
   },
   { timestamps: true },
