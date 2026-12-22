@@ -59,8 +59,9 @@ type NonMotorRow = {
   commissionReceivedDate?: Date | null;
     receivedExCommission?: number | null;
     receivedRccCommission?: number | null;
-    receivedTcCommission?: number | null;
-    supervisorChecked?: boolean;
+  receivedTcCommission?: number | null;
+  createdAt?: Date;
+  supervisorChecked?: boolean;
     supervisorCheckedAt?: Date | null;
     supervisorCheckedBy?: string;
 };
@@ -106,6 +107,7 @@ function mapNonMotor(row: NonMotorRow) {
     receivedExCommission: row.receivedExCommission,
     receivedRccCommission: row.receivedRccCommission,
     receivedTcCommission: row.receivedTcCommission,
+    createdAt: row.createdAt,
     supervisorChecked: row.supervisorChecked || false,
     supervisorCheckedAt: row.supervisorCheckedAt || null,
     supervisorCheckedBy: row.supervisorCheckedBy || '',
@@ -153,13 +155,17 @@ export const listPolicyRegisters = asyncHandler(async (req, res) => {
     })),
   } : {};
   const [motorRows, nonMotorRows] = await Promise.all([
-    PolicyRegister.find({ ...motorSearch, ...dated('entryDate'), ...checkedFilter }).sort({ entryDate: -1, customerName: 1 }).limit(500),
-    NonMotorPolicyRegister.find({ ...nonMotorSearch, ...dated('debitDate'), ...checkedFilter }).sort({ debitDate: -1, customerName: 1 }).limit(500),
+    PolicyRegister.find({ ...motorSearch, ...dated('entryDate'), ...checkedFilter }).sort({ createdAt: -1 }).limit(500),
+    NonMotorPolicyRegister.find({ ...nonMotorSearch, ...dated('debitDate'), ...checkedFilter }).sort({ createdAt: -1 }).limit(500),
   ]);
+  const addedAt = (row: { createdAt?: Date; entryDate?: Date }) => {
+    const created = row.createdAt ? new Date(row.createdAt).getTime() : 0;
+    return created || new Date(row.entryDate || 0).getTime();
+  };
   const rows = [
     ...motorRows.map((row) => ({ ...row.toObject(), source: 'register' as const })),
     ...nonMotorRows.map((row) => mapNonMotor(row)),
-  ].sort((a, b) => new Date(b.entryDate || 0).getTime() - new Date(a.entryDate || 0).getTime());
+  ].sort((a, b) => addedAt(b) - addedAt(a));
   sendData(res, rows.slice(0, 500));
 });
 

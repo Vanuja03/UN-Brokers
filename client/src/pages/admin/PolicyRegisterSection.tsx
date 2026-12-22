@@ -595,10 +595,10 @@ export function PolicyRegisterSection() {
         <table className="min-w-[160rem] w-full text-left text-sm">
           <thead className="bg-navy-900 text-white">
             <tr>
-              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit date</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit/Credit date</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Risk date</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Renewal date</th>
-              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit note no</th>
+              <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Debit/Credit note no</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Policy no</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Vehicle no</th>
               <th rowSpan={2} className="whitespace-nowrap px-3 py-2 font-semibold">Product code</th>
